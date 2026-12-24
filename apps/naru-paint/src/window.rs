@@ -8,6 +8,7 @@ use std::time::Instant;
 use egui::{FontDefinitions, ViewportId};
 use egui_wgpu::winit::Painter;
 use egui_wgpu::{RendererOptions, WgpuConfiguration, WgpuSetupCreateNew};
+use naru_update::{State, Updater};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{StartCause, WindowEvent};
@@ -18,16 +19,24 @@ use crate::diagnostics::Diagnostics;
 
 const BACKGROUND: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 
+/// Asks the event loop to redraw from another thread.
+#[derive(Debug)]
+pub struct Redraw;
+
+type UpdaterResult = Option<Result<Updater, naru_update::Error>>;
+
 pub struct App {
     fonts: FontDefinitions,
+    updater: UpdaterResult,
     state: Option<Running>,
     error: Option<Box<dyn Error>>,
 }
 
 impl App {
-    pub fn new(fonts: FontDefinitions) -> Self {
+    pub fn new(fonts: FontDefinitions, updater: UpdaterResult) -> Self {
         Self {
             fonts,
+            updater,
             state: None,
             error: None,
         }
@@ -38,7 +47,7 @@ impl App {
     }
 }
 
-impl ApplicationHandler for App {
+impl ApplicationHandler<Redraw> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.state.is_some() {
             return;
@@ -58,9 +67,15 @@ impl ApplicationHandler for App {
         }
     }
 
+    fn user_event(&mut self, _: &ActiveEventLoop, _: Redraw) {
+        if let Some(state) = &self.state {
+            state.window.request_redraw();
+        }
+    }
+
     fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
         if let Some(state) = &mut self.state {
-            state.handle(event_loop, &event);
+            state.handle(event_loop, &event, &self.updater);
         }
     }
 
@@ -123,9 +138,14 @@ impl Running {
         })
     }
 
-    fn handle(&mut self, event_loop: &ActiveEventLoop, event: &WindowEvent) {
+    fn handle(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        event: &WindowEvent,
+        updater: &UpdaterResult,
+    ) {
         match event {
-            WindowEvent::RedrawRequested => return self.draw(event_loop),
+            WindowEvent::RedrawRequested => return self.draw(event_loop, updater),
             WindowEvent::CloseRequested => return event_loop.exit(),
             WindowEvent::Resized(size) => {
                 if let (Ok(width), Ok(height)) = (size.width.try_into(), size.height.try_into()) {
@@ -141,16 +161,24 @@ impl Running {
         }
     }
 
-    fn draw(&mut self, event_loop: &ActiveEventLoop) {
+    fn draw(&mut self, event_loop: &ActiveEventLoop, updater: &UpdaterResult) {
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
             return;
         }
         let input = self.input.take_egui_input(&self.window);
+        let status = match updater {
+            None => None,
+            Some(Ok(updater)) => Some(updater.state()),
+            Some(Err(error)) => Some(State::Failed(error.to_string())),
+        };
+        let mut install = false;
         let mut output = self.context.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.diagnostics
                     .show(ui, self.window.scale_factor(), size.into());
+                ui.separator();
+                install = self.diagnostics.show_update(ui, status.as_ref());
             });
         });
         self.input
@@ -174,6 +202,9 @@ impl Running {
             &self.window,
         );
 
+        if install && let Some(Ok(updater)) = updater {
+            return self.install(event_loop, updater);
+        }
         let delay = output
             .viewport_output
             .get(&ViewportId::ROOT)
@@ -186,6 +217,20 @@ impl Running {
                     .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
             ),
             None => event_loop.set_control_flow(ControlFlow::Wait),
+        }
+    }
+}
+
+impl Running {
+    fn install(&mut self, event_loop: &ActiveEventLoop, updater: &Updater) {
+        self.window.set_visible(false);
+        match updater.install().and_then(naru_update::Installed::launch) {
+            Ok(()) => event_loop.exit(),
+            Err(error) => {
+                self.diagnostics.update_error = Some(error.to_string());
+                self.window.set_visible(true);
+                self.window.request_redraw();
+            }
         }
     }
 }

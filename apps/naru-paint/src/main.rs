@@ -3,6 +3,7 @@
 
 mod diagnostics;
 mod fonts;
+mod update;
 mod window;
 
 use std::error::Error;
@@ -10,6 +11,8 @@ use std::fs;
 use std::process::ExitCode;
 
 use winit::event_loop::EventLoop;
+
+use window::Redraw;
 
 fn main() -> ExitCode {
     let default_hook = std::panic::take_hook();
@@ -29,8 +32,8 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let fonts = fonts::load()?;
-    let event_loop = EventLoop::new()?;
-    let mut app = window::App::new(fonts);
+    let event_loop = EventLoop::<Redraw>::with_user_event().build()?;
+    let mut app = window::App::new(fonts, update::start(event_loop.create_proxy()));
     event_loop.run_app(&mut app)?;
     app.into_result()
 }

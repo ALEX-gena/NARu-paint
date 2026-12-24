@@ -1,6 +1,7 @@
 use std::env::consts::{ARCH, OS};
 
 use egui::Ui;
+use naru_update::State;
 use wgpu::{AdapterInfo, PresentMode};
 use winit::event::{Force, Touch};
 
@@ -8,6 +9,7 @@ pub struct Diagnostics {
     pub adapter: AdapterInfo,
     pub present_mode: PresentMode,
     pub last_touch: Option<Touch>,
+    pub update_error: Option<String>,
     text: String,
 }
 
@@ -17,6 +19,7 @@ impl Diagnostics {
             adapter,
             present_mode,
             last_touch: None,
+            update_error: None,
             text: String::new(),
         }
     }
@@ -44,6 +47,32 @@ impl Diagnostics {
             );
             ui.radio_value(&mut self.present_mode, PresentMode::AutoNoVsync, "低遅延");
         });
+    }
+
+    /// Returns true when the user asks to restart into the new version.
+    pub fn show_update(&self, ui: &mut Ui, state: Option<&State>) -> bool {
+        ui.label("更新");
+        if let Some(error) = &self.update_error {
+            ui.label(format!(
+                "更新できませんでした。今の版のまま使えます。\n{error}"
+            ));
+        }
+        match state {
+            None => ui.label("この版は自動更新の対象外です。"),
+            Some(State::Checking) => ui.label("新しい版を確認しています。"),
+            Some(State::UpToDate) => ui.label("最新版です。"),
+            Some(State::Downloading { version, percent }) => {
+                ui.label(format!("{version} をダウンロードしています: {percent}%"))
+            }
+            Some(State::Failed(error)) => {
+                ui.label(format!("更新を確認できませんでした。\n{error}"))
+            }
+            Some(State::Ready { version }) => {
+                ui.label(format!("{version} の準備ができました。"));
+                return ui.button("再起動して更新").clicked();
+            }
+        };
+        false
     }
 
     fn report(&self, scale: f64, (width, height): (u32, u32)) -> String {
