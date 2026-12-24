@@ -8,6 +8,21 @@ permissions:
   contents: read
 
 jobs:
+  test:
+    strategy:
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+        shell: bash
+      - run: cargo test --workspace --locked
+
+  # No cache here: these files get signed.
   build:
     strategy:
       matrix:
@@ -26,7 +41,6 @@ jobs:
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - name: Check that the tag matches the crate version
         run: test "$GITHUB_REF_NAME" = "v$(cargo pkgid -p naru-paint | sed 's/.*[#@]//')"
-      - run: cargo test --workspace --locked
       - run: cargo build --release --locked --target ${{ matrix.target }} -p naru-paint
       - name: Pack
         run: |
@@ -51,7 +65,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [test, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
