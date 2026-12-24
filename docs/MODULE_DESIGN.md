@@ -323,11 +323,14 @@ pub trait Codec {
 pub trait PluginHost: Send { // naru-app が実装する
     fn filter(&self, name: &str, args: &FilterArgs, src: &TileMap) -> Result<TileMap, HostError>;
     fn ask(&self, form: &FormSpec) -> Result<Option<FormValues>, HostError>;
+    fn open_file(&self, filter: &FileFilter) -> Result<Option<Box<dyn Read + Send>>, HostError>;
+    fn save_file(&self, filter: &FileFilter) -> Result<Option<Box<dyn Write + Send>>, HostError>;
 }
+pub struct PluginInput { pub doc: DocumentSnapshot, pub page: PageId, pub active_layer: Option<LayerId> }
 impl PluginRuntime {
     pub fn load(dir: &Path, granted: &Permissions) -> Result<Self, Error>;
     pub fn commands(&self) -> &[CommandInfo];
-    pub fn run(&mut self, command: &str, doc: DocumentSnapshot, host: &dyn PluginHost, ctl: &JobControl) -> Result<Edit, Error>;
+    pub fn run(&mut self, command: &str, input: PluginInput, host: &dyn PluginHost, ctl: &JobControl) -> Result<Edit, Error>;
 }
 ```
 
