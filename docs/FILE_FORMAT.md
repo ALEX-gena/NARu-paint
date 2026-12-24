@@ -115,7 +115,7 @@ CRC-32 は偶発的な破損の検出用で、改ざんは防げない。多項�
 `META`、`DOCU`、`VECT`、`COMC`、`SCN3`、`ANIM` は、名前付きの項目を持つ自己記述形式で書く。第一候補は MessagePack で、未決定 (U-06)。項目を名前で識別し、位置に依存しないことを条件とする。
 
 ```rust
-struct DocuV1 { pixel_format: u16, primaries: String, blend_space: u16, icc: Option<u64>, pages: Vec<PageV1> }
+struct DocuV1 { pixel_format: u16, primaries: String, transfer: u16, icc: Option<u64>, pages: Vec<PageV1> }
 struct PageV1 { id: u64, width: u32, height: u32, dpi: f32, root: u64, nodes: Vec<NodeV1> }
 struct NodeV1 {
     id: u64, name: String, visible: bool, locked: bool, alpha_locked: bool,
@@ -134,7 +134,7 @@ struct TileRefV1 { chunk: u64, coords: Vec<[i32; 2]> } // coords は TILE 内の
 - 保存用の型は `naru-document` の型と分け、変換を書く。作品側の変更が形式を変えないようにするため。
 - `naru-document` の `LayerProps` に項目を足したら、必ず `NodeV1` にも足す。全項目を既定値以外にした往復テストで漏れを検出する。
 - 合成モードは番号でなく名前で保存する。知らない名前は残したまま通常合成で表示し、警告する。
-- `blend_space` は合成をどの値で行うかを示す (U-02)。
+- `primaries` と `transfer` は作品モデルの `WorkingSpace` に対応する。画素は `transfer` の値のまま保存し、合成も同じ値で行う。合成用の別設定は持たない。既定値は U-02 で決める。
 - 日時は UTC。作者名は利用者が入れたときだけ書く。ファイルパスや機器の情報は書かない。
 
 ## レイヤーとタイル
