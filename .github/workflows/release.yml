@@ -33,6 +33,7 @@ jobs:
           name="naru-paint-$GITHUB_REF_NAME-${{ matrix.target }}"
           mkdir -p "out/$name"
           cp "target/${{ matrix.target }}/release/${{ matrix.exe }}" LICENSE README.md "out/$name/"
+          python scripts/third_party_licenses.py ${{ matrix.target }} > "out/$name/THIRD_PARTY_LICENSES.txt"
           cd out
           if [ "$RUNNER_OS" = Windows ]; then
             7z a "$name.zip" "$name"

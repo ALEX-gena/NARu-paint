@@ -94,8 +94,8 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 |---|---|---|
 | `self_cell` | Apache-2.0 OR GPL-2.0-only | Apache-2.0 を選ぶ |
 | `r-efi` | LGPL も選択肢に含む | MIT または Apache-2.0 を選ぶ |
-| `epaint_default_fonts` | コードの条件に加えて、OFL-1.1 と Ubuntu font licence が**同時に**適用される(選択制ではない) | GPL の配布物に同梱できるかは未確認。確認が済むまで `default_fonts` を有効にした版を配布しない。外して別のフォントを使う案を優先する (U-10) |
-| BSD、MIT、Apache の依存 | 著作権表示の同梱が必要 | 配布物に第三者ライセンス一覧を入れる |
+| `epaint_default_fonts` | コードの条件に加えて、OFL-1.1 と Ubuntu font licence が**同時に**適用される(選択制ではない) | GPL の配布物に同梱できるかは未確認。確認が済むまで `default_fonts` を有効にした版を配布しない。外して別のフォントを使う案を優先する (U-10)。検証版は外してあり、OS のフォントを読む |
+| BSD、MIT、Apache の依存 | 著作権表示の同梱が必要 | 配布時に `scripts/third_party_licenses.py` で一覧を作り、`THIRD_PARTY_LICENSES.txt` として入れる。egui 系など、ライセンス文を同梱していないクレートは名前と表記だけが載る |
 | ブラシ、3D素材、フォント、ICC | コードとは別の条件を持つ | 出典と条件が明確なものだけを同梱し、一覧に載せる |
 
 - 依存の追加時は `cargo deny check licenses` を通す(設定は Phase 01 で追加)。
