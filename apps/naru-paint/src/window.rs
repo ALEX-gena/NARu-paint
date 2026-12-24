@@ -1,7 +1,5 @@
-use std::cell::Cell;
 use std::error::Error;
 use std::pin::pin;
-use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 use std::thread::Thread;
@@ -10,7 +8,7 @@ use std::time::Instant;
 use egui::{FontDefinitions, ViewportId};
 use egui_wgpu::winit::Painter;
 use egui_wgpu::{RendererOptions, WgpuConfiguration, WgpuSetupCreateNew};
-use naru_platform::InputLog;
+use naru_platform::InputWatch;
 use naru_update::{State, Updater};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -19,6 +17,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{Window, WindowId};
 
 use crate::diagnostics::{Diagnostics, PenTest};
+use crate::pen_trace::PenTrace;
 
 const BACKGROUND: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 
@@ -31,7 +30,7 @@ type UpdaterResult = Option<Result<Updater, naru_update::Error>>;
 pub struct App {
     fonts: FontDefinitions,
     updater: UpdaterResult,
-    input_log: Option<Rc<Cell<InputLog>>>,
+    input_watch: Option<InputWatch>,
     state: Option<Running>,
     error: Option<Box<dyn Error>>,
 }
@@ -40,12 +39,12 @@ impl App {
     pub fn new(
         fonts: FontDefinitions,
         updater: UpdaterResult,
-        input_log: Option<Rc<Cell<InputLog>>>,
+        input_watch: Option<InputWatch>,
     ) -> Self {
         Self {
             fonts,
             updater,
-            input_log,
+            input_watch,
             state: None,
             error: None,
         }
@@ -61,7 +60,7 @@ impl ApplicationHandler<Redraw> for App {
         if self.state.is_some() {
             return;
         }
-        match Running::new(event_loop, self.fonts.clone(), self.input_log.clone()) {
+        match Running::new(event_loop, self.fonts.clone(), self.input_watch.clone()) {
             Ok(state) => self.state = Some(state),
             Err(error) => {
                 self.error = Some(error);
@@ -101,6 +100,8 @@ struct Running {
     input: egui_winit::State,
     painter: Painter,
     diagnostics: Diagnostics,
+    pen_trace: Option<PenTrace>,
+    show_trace: bool,
     confirmed: bool,
 }
 
@@ -108,7 +109,7 @@ impl Running {
     fn new(
         event_loop: &ActiveEventLoop,
         fonts: FontDefinitions,
-        input_log: Option<Rc<Cell<InputLog>>>,
+        input_watch: Option<InputWatch>,
     ) -> Result<Self, Box<dyn Error>> {
         let attributes = Window::default_attributes()
             .with_title("NARu-paint")
@@ -133,7 +134,9 @@ impl Running {
         let diagnostics = Diagnostics::new(
             render_state.adapter.get_info(),
             painter.surface_config().present_mode,
-            input_log.map(PenTest::new),
+            input_watch
+                .as_ref()
+                .map(|watch| PenTest::new(watch.log.clone())),
         );
         let input = egui_winit::State::new(
             context.clone(),
@@ -150,6 +153,8 @@ impl Running {
             input,
             painter,
             diagnostics,
+            pen_trace: input_watch.map(|watch| PenTrace::new(watch.points)),
+            show_trace: false,
             confirmed: false,
         })
     }
@@ -193,6 +198,16 @@ impl Running {
         let mut install = false;
         let mut output = self.context.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
+                if let Some(trace) = &mut self.pen_trace {
+                    ui.horizontal(|ui| {
+                        ui.selectable_value(&mut self.show_trace, false, "情報と更新");
+                        ui.selectable_value(&mut self.show_trace, true, "ペンの線");
+                    });
+                    trace.update(self.show_trace);
+                    if self.show_trace {
+                        return trace.show(ui);
+                    }
+                }
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
                     .show(ui, |ui| {

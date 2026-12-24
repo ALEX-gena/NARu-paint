@@ -23,7 +23,7 @@ semver = "1.0.28"
 sha2 = "0.11.3"
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls"] }
 wgpu = "30.0.2"
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_UI_Input_Pointer", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_Input_Pointer", "Win32_UI_WindowsAndMessaging"] }
 winit = "0.30.13"
 
 [workspace.lints.rust]

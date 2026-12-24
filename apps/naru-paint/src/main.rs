@@ -3,6 +3,7 @@
 
 mod diagnostics;
 mod fonts;
+mod pen_trace;
 mod update;
 mod window;
 
@@ -33,10 +34,10 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Box<dyn Error>> {
     let fonts = fonts::load()?;
     let mut builder = EventLoop::<Redraw>::with_user_event();
-    let input_log = naru_platform::watch_input(&mut builder);
+    let input_watch = naru_platform::watch_input(&mut builder);
     let event_loop = builder.build()?;
     let updater = update::start(event_loop.create_proxy());
-    let mut app = window::App::new(fonts, updater, input_log);
+    let mut app = window::App::new(fonts, updater, input_watch);
     event_loop.run_app(&mut app)?;
     app.into_result()
 }

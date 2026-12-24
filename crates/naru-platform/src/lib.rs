@@ -44,8 +44,29 @@ pub struct Pen {
     pub tilt_y: Option<i32>,
 }
 
+/// One pen position. Several can arrive in a single message.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PenPoint {
+    /// False for the last point of a message, true for the ones before it.
+    pub merged: bool,
+    pub contact: bool,
+    pub time_ms: u32,
+    /// Physical pixels in the window, with the fraction the device reports.
+    pub position: [f64; 2],
+    /// The same position as Windows rounds it.
+    pub pixel: [i32; 2],
+}
+
+/// Shares what the message hook records. Clones refer to the same record.
+#[derive(Clone, Default)]
+pub struct InputWatch {
+    pub log: Rc<Cell<InputLog>>,
+    /// Oldest first. The reader takes them out.
+    pub points: Rc<Cell<Vec<PenPoint>>>,
+}
+
 /// Returns `None` where winit input is not watched.
-pub fn watch_input<T>(builder: &mut EventLoopBuilder<T>) -> Option<Rc<Cell<InputLog>>> {
+pub fn watch_input<T>(builder: &mut EventLoopBuilder<T>) -> Option<InputWatch> {
     #[cfg(windows)]
     {
         Some(windows::watch_input(builder))
