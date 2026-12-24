@@ -1311,14 +1311,14 @@ dependencies = [
 
 [[package]]
 name = "naru-core"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "naru-paint"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -1331,7 +1331,7 @@ dependencies = [
 
 [[package]]
 name = "naru-platform"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "windows-sys 0.61.2",
  "winit",
@@ -1339,7 +1339,7 @@ dependencies = [
 
 [[package]]
 name = "naru-update"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "minisign-verify",
  "semver",
