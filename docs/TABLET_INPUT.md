@@ -4,12 +4,14 @@
 
 ## 確認状況
 
-2026-12-24 時点。文書とソースコードによる調査だけで、**実機のペンを使った確認は1つも行っていない**。
+2026-12-24 時点。ペンの値を実機で受け取れた例はまだない。
 
 | 内容 | 根拠 | 状態 |
 |---|---|---|
 | winit 0.30.13 は Wayland の tablet-v2 を扱わない | ソースに該当する処理がない | 確認済み(ソース) |
 | winit 0.30.13 は Windows のペン入力を Pointer API で読む分岐を持つ | ソース | 確認済み(ソース)。傾きと回転の公開はない見込み |
+| v0.0.3(winit 0.30.13)では、Windows Ink が有効でも Deco 01 V2 のペンが `Touch` として届かない | 共同開発者の Windows 11 機 | 確認済み(実機)。原因は未特定 |
+| winit 0.30.13 は、`GetPointerFrameInfoHistory` か `GetPointerDeviceRects` が失敗すると、ペン入力を通知せずに捨てる | ソース | 確認済み(ソース)。上の原因かは未確認 |
 | winit 0.31 は Wayland、Windows、Web のペンに対応 | 公式リリースノート | beta 版。X11 の記載はない |
 | octotablet 0.1.0 は tablet-v2 と Windows RealTimeStylus に対応、X11 は未実装 | README | 実機は未検証 |
 | Pointer API は筆圧 0〜1024、傾き ±90 度、回転 0〜359 度 | Microsoft の文書 | 確認済み(文書) |
@@ -65,6 +67,15 @@ X11:      XInput2 ────────────────────�
 | winit の `with_msg_hook` | `WM_POINTER*` が必ずフックを通るか、履歴を読めるか、winit のタッチと二重にならないか |
 | ウィンドウのサブクラス化 | unsafe の範囲、winit との順序 |
 | octotablet (RealTimeStylus) | 保守の状況、winit との併用 |
+
+`naru-platform` の `watch_input` は、1つ目の案で winit の手前のメッセージを数え、上の2つの問い合わせの成否、筆圧、傾きを診断画面に出す。診断専用で、描画の入力には使わない。
+
+| 診断の結果 | 次の手 |
+|---|---|
+| Pointer が増え、履歴か機器が失敗 | winit を通さず、`GetPointerPenInfoHistory` で自前で読む |
+| Pointer が増え、失敗なし | winit からアプリまでの経路を調べる |
+| Mouse だけが増える | ドライバーの設定を調べ、Wintab を試す |
+| どちらも増えない | ドライバーと接続を調べる |
 
 長押しの右クリックやフリックなどの OS 操作は描画の妨げになる。止める方法を V-10 で調べる。
 
