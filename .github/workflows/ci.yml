@@ -75,3 +75,9 @@ jobs:
           $app.Refresh()
           "window: '$($app.MainWindowTitle)' responding: $($app.Responding)"
           Stop-Process $app
+      - name: Run the GPU measurement
+        shell: pwsh
+        run: |
+          target/release/naru-paint.exe --gpu-bench | Tee-Object -Variable report
+          if ("$report" -notmatch "\[128 px.*16F.*16F") { throw "the measurement did not finish" }
+        timeout-minutes: 5
