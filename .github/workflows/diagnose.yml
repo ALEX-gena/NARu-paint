@@ -28,7 +28,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.0.2 -p "*windows*.zip"
+          gh release download v0.0.3 -p "*windows*.zip"
           7z e *.zip -oscripts naru-paint.exe -r
       - run: call scripts\windows-diagnose.bat
       - name: Require the default backend to open
