@@ -19,10 +19,10 @@ function Invoke-Check {
     $start = Get-Date
     "Windows: $([Environment]::OSVersion.Version)"
     Get-CimInstance Win32_VideoController | ForEach-Object { "GPU: $($_.Name) / $($_.DriverVersion)" }
-    $exe = Get-ChildItem -LiteralPath $here -Filter naru-paint.exe | Select-Object -First 1
-    if (-not $exe) {
-        $places = 'Downloads', 'Desktop', 'OneDrive\Desktop' | ForEach-Object { Join-Path $HOME $_ } | Where-Object { Test-Path -LiteralPath $_ }
-        $exe = Get-ChildItem -LiteralPath $places -Recurse -Filter naru-paint.exe -ErrorAction SilentlyContinue |
+    $exe = $null
+    foreach ($place in @($here, $HOME)) {
+        if ($exe -or -not $place -or -not (Test-Path -LiteralPath $place)) { continue }
+        $exe = Get-ChildItem -LiteralPath $place -Recurse -Filter naru-paint.exe -ErrorAction SilentlyContinue |
             Sort-Object LastWriteTime -Descending | Select-Object -First 1
     }
     if (-not $exe) { 'naru-paint.exe was not found. Put this file next to it and try again.'; return }

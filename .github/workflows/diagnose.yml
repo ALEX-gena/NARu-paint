@@ -18,12 +18,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Report a missing program without errors
+        run: |
+          call scripts\windows-diagnose.bat
+          findstr /b /c:"naru-paint.exe was not found" scripts\naru-paint-result.txt || exit 1
+          findstr /c:"CategoryInfo" scripts\naru-paint-result.txt && exit 1
+          exit /b 0
       - name: Fetch a released build
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.0.2 -p "*windows*.zip" -D "%USERPROFILE%\Downloads"
-          7z x "%USERPROFILE%\Downloads\*.zip" -o"%USERPROFILE%\Downloads"
+          gh release download v0.0.2 -p "*windows*.zip"
+          7z e *.zip -oscripts naru-paint.exe -r
       - run: call scripts\windows-diagnose.bat
       - name: Require the default backend to open
         run: |
