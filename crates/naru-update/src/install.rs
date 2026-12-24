@@ -66,8 +66,14 @@ impl Installed {
 
     fn restore(&self) -> Result<(), Error> {
         let restore = |e| Error::io("restore the previous version", e);
-        fs::rename(&self.program, staged_path(&self.program)).map_err(restore)?;
-        fs::rename(sibling(&self.program, "old"), &self.program).map_err(restore)
+        let staged = staged_path(&self.program);
+        fs::rename(&self.program, &staged).map_err(restore)?;
+        if let Err(error) = fs::rename(sibling(&self.program, "old"), &self.program) {
+            // Even a broken program is better than none at the usual place.
+            fs::rename(&staged, &self.program).map_err(restore)?;
+            return Err(restore(error));
+        }
+        Ok(())
     }
 }
 

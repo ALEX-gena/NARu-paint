@@ -145,7 +145,8 @@ fn another_key_or_channel_is_rejected() {
     let dir = Dir::new();
     let base = serve(&[("/update.txt", SIGNED.as_bytes()), (ASSET, PAYLOAD)]);
     let mut other_key = config(&base, &dir, "1.0.0");
-    other_key.public_key = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3".to_owned();
+    // Same algorithm as the fixture, so the key itself has to be what fails.
+    other_key.public_key = "U0wUOgeWcWF7cSe+iXtV/d4xdC64tjpA+GUNQmMgcnuD0bodvSCMD1NS".to_owned();
     assert!(matches!(
         fetch(&other_key, |_| {}),
         Err(Error::Signature(_))
@@ -209,6 +210,39 @@ fn a_version_that_fails_to_start_is_rolled_back() {
         .unwrap_err();
     assert!(matches!(error, Error::DidNotStart(status) if status.code() == Some(3)));
     assert_eq!(fs::read(dir.program()).unwrap(), b"current");
+}
+
+#[test]
+fn a_replaced_program_keeps_the_previous_version() {
+    let dir = Dir::new();
+    let base = serve(&[("/update.txt", SIGNED.as_bytes()), (ASSET, PAYLOAD)]);
+    let config = config(&base, &dir, "1.0.0");
+    let shared = Arc::new(Shared {
+        program: config.program.clone(),
+        state: Mutex::new((State::Checking, None)),
+        replaced: Mutex::new(false),
+        notify: Box::new(|| {}),
+    });
+    shared.run(&config);
+    fs::write(dir.0.join("app.old.sh"), "leftover").unwrap();
+    shared.remove_previous().unwrap();
+    assert_eq!(dir.names(), ["app.new.sh", "app.sh"]);
+
+    let updater = Updater { shared };
+    updater.install().unwrap();
+    updater.shared.remove_previous().unwrap();
+    assert_eq!(fs::read(dir.0.join("app.old.sh")).unwrap(), b"current");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_failed_restore_leaves_a_program_in_place() {
+    let (dir, result) = staged(PAYLOAD);
+    let (_, file) = result.unwrap().unwrap();
+    let installed = install::swap(&dir.program(), &file).unwrap();
+    fs::remove_file(dir.0.join("app.old.sh")).unwrap();
+    assert!(installed.launch_and_watch(Duration::from_secs(10)).is_err());
+    assert!(dir.program().exists());
 }
 
 const HOLD: &str = "NARU_UPDATE_TEST_HOLD";

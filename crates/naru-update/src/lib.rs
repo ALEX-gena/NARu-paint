@@ -15,7 +15,7 @@ pub use install::Installed;
 use manifest::{File, Manifest};
 use semver::Version;
 
-/// Longer than `install::WATCH`, so the previous program outlives the rollback window.
+/// Longer than `install::WATCH`, so the program that is being replaced has ended by then.
 const CLEANUP_DELAY: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug)]
@@ -46,6 +46,8 @@ pub struct Updater {
 struct Shared {
     program: PathBuf,
     state: Mutex<(State, Option<File>)>,
+    /// Set once this program has set itself aside, which makes `*.old` the only good copy.
+    replaced: Mutex<bool>,
     notify: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -55,18 +57,13 @@ impl Updater {
         let shared = Arc::new(Shared {
             program: config.program.clone(),
             state: Mutex::new((State::Checking, None)),
+            replaced: Mutex::new(false),
             notify: Box::new(notify),
         });
         let worker = Arc::clone(&shared);
         thread::Builder::new()
             .name("update".to_owned())
-            .spawn(move || {
-                worker.run(&config);
-                thread::sleep(CLEANUP_DELAY);
-                if let Err(error) = install::remove_previous(&config.program) {
-                    eprintln!("could not remove the previous version: {error}");
-                }
-            })
+            .spawn(move || worker.run(&config))
             .map_err(|source| Error::io("start the update thread", source))?;
         Ok(Self { shared })
     }
@@ -78,13 +75,38 @@ impl Updater {
     /// Puts the downloaded program in place of the current one.
     pub fn install(&self) -> Result<Installed, Error> {
         let file = self.shared.lock().1.clone().ok_or(Error::NotReady)?;
+        let mut replaced = lock(&self.shared.replaced);
+        *replaced = true;
         install::swap(&self.shared.program, &file)
+    }
+
+    /// Call once this version has shown its window. The previous version is removed later.
+    pub fn confirm_started(&self) -> Result<(), Error> {
+        let shared = Arc::clone(&self.shared);
+        thread::Builder::new()
+            .name("update cleanup".to_owned())
+            .spawn(move || {
+                thread::sleep(CLEANUP_DELAY);
+                if let Err(error) = shared.remove_previous() {
+                    eprintln!("could not remove the previous version: {error}");
+                }
+            })
+            .map(drop)
+            .map_err(|source| Error::io("start the cleanup thread", source))
     }
 }
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, (State, Option<File>)> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+        lock(&self.state)
+    }
+
+    fn remove_previous(&self) -> std::io::Result<()> {
+        let replaced = lock(&self.replaced);
+        if *replaced {
+            return Ok(());
+        }
+        install::remove_previous(&self.program)
     }
 
     fn set(&self, state: State, file: Option<File>) {
@@ -99,6 +121,10 @@ impl Shared {
             Err(error) => self.set(State::Failed(error.to_string()), None),
         }
     }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn fetch(config: &Config, progress: impl Fn(State)) -> Result<Option<(Version, File)>, Error> {

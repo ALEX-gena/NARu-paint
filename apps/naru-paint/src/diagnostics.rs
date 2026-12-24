@@ -53,9 +53,7 @@ impl Diagnostics {
     pub fn show_update(&self, ui: &mut Ui, state: Option<&State>) -> bool {
         ui.label("更新");
         if let Some(error) = &self.update_error {
-            ui.label(format!(
-                "更新できませんでした。今の版のまま使えます。\n{error}"
-            ));
+            ui.label(format!("更新で問題が起きました。\n{error}"));
         }
         match state {
             None => ui.label("この版は自動更新の対象外です。"),

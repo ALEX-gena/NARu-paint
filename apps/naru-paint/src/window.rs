@@ -92,6 +92,7 @@ struct Running {
     input: egui_winit::State,
     painter: Painter,
     diagnostics: Diagnostics,
+    confirmed: bool,
 }
 
 impl Running {
@@ -135,6 +136,7 @@ impl Running {
             input,
             painter,
             diagnostics,
+            confirmed: false,
         })
     }
 
@@ -202,6 +204,14 @@ impl Running {
             &self.window,
         );
 
+        if !self.confirmed
+            && let Some(Ok(updater)) = updater
+        {
+            self.confirmed = true;
+            if let Err(error) = updater.confirm_started() {
+                self.diagnostics.update_error = Some(error.to_string());
+            }
+        }
         if install && let Some(Ok(updater)) = updater {
             return self.install(event_loop, updater);
         }
