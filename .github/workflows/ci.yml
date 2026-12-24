@@ -33,3 +33,17 @@ jobs:
       - if: matrix.toolchain == 'stable'
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      - name: Start the release build
+        if: runner.os == 'Windows' && matrix.toolchain == 'stable'
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p naru-paint
+          $report = Join-Path ([IO.Path]::GetTempPath()) "naru-paint-error.txt"
+          $app = Start-Process target/release/naru-paint.exe -PassThru
+          $null = $app.Handle
+          $closed = $app.WaitForExit(15000)
+          if (Test-Path $report) { Get-Content $report }
+          if ($closed) { throw "exited early with code $('0x{0:X8}' -f $app.ExitCode)" }
+          $app.Refresh()
+          "window: '$($app.MainWindowTitle)' responding: $($app.Responding)"
+          Stop-Process $app
