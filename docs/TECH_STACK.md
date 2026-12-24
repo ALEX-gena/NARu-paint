@@ -67,6 +67,9 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 | ICC | lcms2 6.3.0 | MIT | C ライブラリの結合 | U-08 |
 | 圧縮 | zstd 0.14 / lz4_flex 0.14 | BSD-3-Clause / MIT | zstd は C を含む | U-07 |
 | 構造データ | rmp-serde 1.3 | MIT | MessagePack | U-06 |
+| PNG | png 0.18 | MIT OR Apache-2.0 | PNG の読み書き、`THMB` | U-21 |
+| JPEG、TIFF、WebP | image 0.25 | MIT OR Apache-2.0 | 形式ごとの機能フラグで絞る。可逆・不可逆の対応は未確認 | U-21 |
+| 乱数 | getrandom 0.4 | MIT OR Apache-2.0 | 作品の識別子の生成 | U-21 |
 | 検査値 | crc32fast 1.5 | MIT OR Apache-2.0 | NART の CRC-32 | 01 |
 | 半精度 | half 2.7 | MIT OR Apache-2.0 | 16F タイルを採る場合 | U-02 |
 | テキスト | parley 0.14 / cosmic-text 0.19 | いずれも MIT / Apache-2.0 | 縦書きの対応は未確認。parley は Rust 1.96 が必要 | U-09 |
@@ -80,13 +83,13 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 
 本体は GPL-3.0-or-later。FSF のライセンス一覧では、Apache-2.0、Expat (MIT)、BSD-3-Clause、Zlib、BSL-1.0、Unicode v3 は GPLv3 と両立する。Apache-2.0 は GPLv2 とは両立しないので、本体を GPL-2.0 に広げることはできない。
 
-検証時の依存グラフ(全 OS 分)では、確認できたライセンス表記はすべて許容的なもの、または許容的な選択肢を含むものだった。個別に注意するもの:
+検証時の依存グラフ(全 OS 分)では、`epaint_default_fonts` のフォントを除き、許容的なライセンスか、それを選べる表記だった。個別に注意するもの:
 
 | 対象 | 内容 | 対応 |
 |---|---|---|
 | `self_cell` | Apache-2.0 OR GPL-2.0-only | Apache-2.0 を選ぶ |
 | `r-efi` | LGPL も選択肢に含む | MIT または Apache-2.0 を選ぶ |
-| `epaint_default_fonts` | OFL-1.1 と Ubuntu font licence を含む | `default_fonts` を外せるか確認し、日本語フォントと合わせて決める (U-10) |
+| `epaint_default_fonts` | コードの条件に加えて、OFL-1.1 と Ubuntu font licence が**同時に**適用される(選択制ではない) | GPL の配布物に同梱できるかは未確認。確認が済むまで `default_fonts` を有効にした版を配布しない。外して別のフォントを使う案を優先する (U-10) |
 | BSD、MIT、Apache の依存 | 著作権表示の同梱が必要 | 配布物に第三者ライセンス一覧を入れる |
 | ブラシ、3D素材、フォント、ICC | コードとは別の条件を持つ | 出典と条件が明確なものだけを同梱し、一覧に載せる |
 
