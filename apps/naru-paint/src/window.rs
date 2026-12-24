@@ -191,10 +191,14 @@ impl Running {
         let mut install = false;
         let mut output = self.context.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
-                self.diagnostics
-                    .show(ui, self.window.scale_factor(), size.into());
-                ui.separator();
-                install = self.diagnostics.show_update(ui, status.as_ref());
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        install = self.diagnostics.show_update(ui, status.as_ref());
+                        ui.separator();
+                        self.diagnostics
+                            .show(ui, self.window.scale_factor(), size.into());
+                    });
             });
         });
         self.input
