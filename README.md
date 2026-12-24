@@ -17,13 +17,20 @@ Windows / Linux 向けのペイントソフト。イラスト、漫画、2Dア�
 | [TABLET_INPUT](docs/TABLET_INPUT.md) | ペン入力 |
 | [FILE_FORMAT](docs/FILE_FORMAT.md) | NART形式 |
 | [UI_DESIGN](docs/UI_DESIGN.md) | 画面と操作 |
+| [UPDATE](docs/UPDATE.md) | 自動更新 |
 | [PLUGIN_API](docs/PLUGIN_API.md) | プラグイン |
 | [TESTING](docs/TESTING.md) | テストとCI |
 | [DEVELOPMENT_ROADMAP](docs/DEVELOPMENT_ROADMAP.md) | 開発計画、技術検証、未決定事項 |
 
 ## ビルド
 
-Cargo workspace は Phase 00 の最初の作業で追加する。Rust 1.95 以降が必要になる予定。
+Rust 1.95 以降が必要。
+
+```sh
+cargo build --release
+```
+
+実行ファイルは `target/release/naru-paint` にできる。今は版と環境を表示するだけ。
 
 ## ライセンス
 
