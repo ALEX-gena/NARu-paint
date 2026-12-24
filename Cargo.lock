@@ -1323,8 +1323,17 @@ dependencies = [
  "egui",
  "egui-wgpu",
  "egui-winit",
+ "naru-platform",
  "naru-update",
  "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "naru-platform"
+version = "0.0.4"
+dependencies = [
+ "windows-sys 0.61.2",
  "winit",
 ]
 

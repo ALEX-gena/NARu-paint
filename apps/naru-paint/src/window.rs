@@ -1,5 +1,7 @@
+use std::cell::Cell;
 use std::error::Error;
 use std::pin::pin;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::task::{Context as TaskContext, Poll, Wake, Waker};
 use std::thread::Thread;
@@ -8,6 +10,7 @@ use std::time::Instant;
 use egui::{FontDefinitions, ViewportId};
 use egui_wgpu::winit::Painter;
 use egui_wgpu::{RendererOptions, WgpuConfiguration, WgpuSetupCreateNew};
+use naru_platform::InputLog;
 use naru_update::{State, Updater};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
@@ -15,7 +18,7 @@ use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{Window, WindowId};
 
-use crate::diagnostics::Diagnostics;
+use crate::diagnostics::{Diagnostics, PenTest};
 
 const BACKGROUND: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
 
@@ -28,15 +31,21 @@ type UpdaterResult = Option<Result<Updater, naru_update::Error>>;
 pub struct App {
     fonts: FontDefinitions,
     updater: UpdaterResult,
+    input_log: Option<Rc<Cell<InputLog>>>,
     state: Option<Running>,
     error: Option<Box<dyn Error>>,
 }
 
 impl App {
-    pub fn new(fonts: FontDefinitions, updater: UpdaterResult) -> Self {
+    pub fn new(
+        fonts: FontDefinitions,
+        updater: UpdaterResult,
+        input_log: Option<Rc<Cell<InputLog>>>,
+    ) -> Self {
         Self {
             fonts,
             updater,
+            input_log,
             state: None,
             error: None,
         }
@@ -52,7 +61,7 @@ impl ApplicationHandler<Redraw> for App {
         if self.state.is_some() {
             return;
         }
-        match Running::new(event_loop, self.fonts.clone()) {
+        match Running::new(event_loop, self.fonts.clone(), self.input_log.clone()) {
             Ok(state) => self.state = Some(state),
             Err(error) => {
                 self.error = Some(error);
@@ -96,7 +105,11 @@ struct Running {
 }
 
 impl Running {
-    fn new(event_loop: &ActiveEventLoop, fonts: FontDefinitions) -> Result<Self, Box<dyn Error>> {
+    fn new(
+        event_loop: &ActiveEventLoop,
+        fonts: FontDefinitions,
+        input_log: Option<Rc<Cell<InputLog>>>,
+    ) -> Result<Self, Box<dyn Error>> {
         let attributes = Window::default_attributes()
             .with_title("NARu-paint")
             .with_inner_size(LogicalSize::new(720.0, 480.0));
@@ -120,6 +133,7 @@ impl Running {
         let diagnostics = Diagnostics::new(
             render_state.adapter.get_info(),
             painter.surface_config().present_mode,
+            input_log.map(PenTest::new),
         );
         let input = egui_winit::State::new(
             context.clone(),

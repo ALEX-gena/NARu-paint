@@ -26,6 +26,7 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 | minisign-verify | 0.3.2 | 1.80 | MIT | 更新の署名検証 | 00 |
 | sha2 | 0.11.3 | 1.88 | MIT OR Apache-2.0 | 更新の照合 | 00 |
 | semver | 1.0.28 | 1.68 | MIT OR Apache-2.0 | 版の比較 | 00 |
+| windows-sys | 0.61.2 | 1.71 | MIT OR Apache-2.0 | ペン入力の診断(Windows のみ)。egui-winit と同じ版 | 00 |
 | egui_dock | 0.23.0 | 1.95 | MIT | ドッキング | 00 |
 | glam | 0.34.4 | 1.85 | MIT OR Apache-2.0 | 数学 | 01 |
 | serde | 1.0 | 1.71 | MIT OR Apache-2.0 | 直列化 | 01 |
