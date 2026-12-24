@@ -3,12 +3,12 @@
 use std::env;
 use std::error::Error;
 use std::fmt;
-use std::fs::{self, File};
+use std::fs::{self, File, TryLockError};
 use std::io::{self, Write};
 use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -56,63 +56,107 @@ const CASES: [(u32, TextureFormat, TextureFormat); 6] = [
     (128, HALF, HALF),
 ];
 
+const READ_INTERVAL: Duration = Duration::from_millis(300);
+
 /// The measurement runs in other processes, because it can take the GPU driver down.
-pub enum Bench {
+pub struct Bench {
+    state: BenchState,
+    report: String,
+    next_read: Instant,
+}
+
+enum BenchState {
     Idle,
     Running(Child),
-    Done,
     Failed(String),
 }
 
 impl Bench {
+    /// Starts with the last report, in case the window closed during the measurement.
+    pub fn new() -> Self {
+        Self {
+            state: BenchState::Idle,
+            report: read_report(),
+            next_read: Instant::now(),
+        }
+    }
+
     pub fn show(&mut self, ui: &mut Ui) {
-        if let Self::Running(child) = self {
-            match child.try_wait() {
-                Ok(None) => ui.ctx().request_repaint_after(Duration::from_millis(300)),
-                Ok(Some(_)) => *self = Self::Done,
-                Err(error) => *self = Self::Failed(error.to_string()),
-            }
-        }
+        self.update(ui);
         ui.label("GPU の速さを 1 分ほど測ります。その間はほかの操作を控えてください。");
-        ui.label("画面が一瞬消えたら GPU の不具合です。そのまま待ち、結果を送ってください。");
-        match self {
-            Self::Running(_) => {
-                ui.label("計測中です。");
-            }
-            Self::Idle | Self::Done | Self::Failed(_) => {
-                if ui.button("計測を始める").clicked() {
-                    *self = Self::start().unwrap_or_else(|error| Self::Failed(error.to_string()));
-                    ui.ctx().request_repaint();
-                }
-            }
+        ui.label(format!(
+            "画面や窓が消えたら GPU の不具合です。1 分待って開き直すと、ここに結果が出ます。\n\
+             ファイル: {}",
+            report_path().display()
+        ));
+        if matches!(self.state, BenchState::Running(_)) {
+            ui.label("計測中です。");
+        } else if ui.button("計測を始める").clicked() {
+            self.state = match start() {
+                Ok(child) => BenchState::Running(child),
+                Err(error) => BenchState::Failed(error.to_string()),
+            };
+            self.report.clear();
+            self.next_read = Instant::now() + READ_INTERVAL;
+            ui.ctx().request_repaint();
         }
-        let report = match self {
-            Self::Idle => return,
-            Self::Failed(error) => format!("計測を始められませんでした。\n{error}"),
-            Self::Running(_) | Self::Done => {
-                let bytes = fs::read(report_path()).unwrap_or_default();
-                String::from_utf8_lossy(&bytes).into_owned()
-            }
-        };
+        if let BenchState::Failed(error) = &self.state {
+            ui.label(format!("計測できませんでした。{error}"));
+        }
+        if self.report.is_empty() {
+            return;
+        }
         if ui.button("結果をコピー").clicked() {
-            ui.ctx().copy_text(report.clone());
+            ui.ctx().copy_text(self.report.clone());
         }
         egui::ScrollArea::both()
             .stick_to_bottom(true)
-            .show(ui, |ui| ui.monospace(report));
+            .show(ui, |ui| ui.monospace(self.report.as_str()));
     }
 
-    fn start() -> io::Result<Self> {
-        // The old report would show until the new one is created.
-        File::create(report_path())?;
-        Command::new(env::current_exe()?)
-            .arg("--gpu-bench")
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map(Self::Running)
+    fn update(&mut self, ui: &Ui) {
+        let BenchState::Running(child) = &mut self.state else {
+            return;
+        };
+        ui.ctx().request_repaint_after(READ_INTERVAL);
+        if Instant::now() < self.next_read {
+            return;
+        }
+        self.next_read = Instant::now() + READ_INTERVAL;
+        match child.try_wait() {
+            Ok(None) => {}
+            Ok(Some(_)) => self.state = BenchState::Idle,
+            Err(error) => self.state = BenchState::Failed(error.to_string()),
+        }
+        self.report = read_report();
     }
+}
+
+fn start() -> io::Result<Child> {
+    drop(lock()?);
+    Command::new(env::current_exe()?)
+        .arg("--gpu-bench")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+}
+
+/// Fails while another measurement runs, which goes on after its window has closed.
+fn lock() -> io::Result<File> {
+    let file = File::create(env::temp_dir().join("naru-paint-gpu.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => Err(io::Error::other(
+            "前の計測がまだ動いています。1 分ほど待ってください。",
+        )),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+fn read_report() -> String {
+    let bytes = fs::read(report_path()).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 /// Kept as a file, so that the results remain if the window closes.
@@ -123,6 +167,7 @@ pub fn report_path() -> PathBuf {
 /// Runs every case in its own process. This one never touches the GPU.
 /// Returns whether all of them finished.
 pub fn run_all() -> io::Result<bool> {
+    let _lock = lock()?;
     File::create(report_path())?;
     let mut file = File::options().append(true).open(report_path())?;
     let build = if cfg!(debug_assertions) {
@@ -192,37 +237,41 @@ pub fn run_case(index: usize, backends: Backends) -> Result<(), Failure> {
         );
     }
     let (device, queue) = block_on(adapter.request_device(&DeviceDescriptor::default()))?;
-    let problem = Arc::new(Mutex::new(None));
-    let shared = Arc::clone(&problem);
+    let problem = Problem::default();
+    let shared = problem.clone();
     device.on_uncaptured_error(Arc::new(move |error: wgpu::Error| {
-        shared
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get_or_insert_with(|| error.to_string());
+        shared.set(error.to_string());
     }));
+    let shared = problem.clone();
+    device.set_device_lost_callback(move |_, message| {
+        shared.set(format!("GPU との接続が切れました: {message}"));
+    });
     let shader = device.create_shader_module(wgpu::include_wgsl!("gpu_bench.wgsl"));
     let measured =
-        Case::new(&device, &queue, &shader, tile, source, target).and_then(|case| case.measure());
+        Case::new(&device, &queue, &shader, &problem, CASES[index]).and_then(|case| case.measure());
     // A GPU error is the cause of whatever failed after it.
-    if let Some(error) = problem
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .take()
-    {
-        return Err(error.into());
-    }
+    problem.check()?;
     measured
 }
 
-/// Prints the name before measuring, so that the report shows where the driver failed.
-fn item<T: fmt::Display>(
-    name: &str,
-    measure: impl FnOnce() -> Result<T, Failure>,
-) -> Result<(), Failure> {
-    print!("{name}  ");
-    io::stdout().flush()?;
-    println!("{}", measure()?);
-    Ok(())
+/// The first error the GPU reported.
+#[derive(Clone, Default)]
+struct Problem(Arc<Mutex<Option<String>>>);
+
+impl Problem {
+    fn set(&self, error: String) {
+        self.lock().get_or_insert(error);
+    }
+
+    fn check(&self) -> Result<(), Failure> {
+        self.lock()
+            .clone()
+            .map_or(Ok(()), |error| Err(error.into()))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 fn bits(format: TextureFormat) -> &'static str {
@@ -232,6 +281,7 @@ fn bits(format: TextureFormat) -> &'static str {
 struct Case<'a> {
     device: &'a Device,
     queue: &'a Queue,
+    problem: &'a Problem,
     tile: u32,
     source_format: TextureFormat,
     target_format: TextureFormat,
@@ -250,9 +300,8 @@ impl<'a> Case<'a> {
         device: &'a Device,
         queue: &'a Queue,
         shader: &ShaderModule,
-        tile: u32,
-        source_format: TextureFormat,
-        target_format: TextureFormat,
+        problem: &'a Problem,
+        (tile, source_format, target_format): (u32, TextureFormat, TextureFormat),
     ) -> Result<Self, Failure> {
         let texture = |[width, height]: [u32; 2], layers, format, usage| {
             device.create_texture(&TextureDescriptor {
@@ -364,6 +413,7 @@ impl<'a> Case<'a> {
         let case = Self {
             device,
             queue,
+            problem,
             tile,
             source_format,
             target_format,
@@ -382,13 +432,30 @@ impl<'a> Case<'a> {
             screen: texture(SCREEN, 1, BYTE, TextureUsages::RENDER_ATTACHMENT)
                 .create_view(&TextureViewDescriptor::default()),
         };
-        item("準備の転送", || {
+        case.item("準備の転送", || {
             (0..slots).for_each(|slot| case.upload(slot));
             case.submit(|_| ())?;
             Ok("済み")
         })?;
-        item("合成の照合", || case.check().map(|()| "一致"))?;
+        case.item("合成の照合", || case.check().map(|()| "一致"))?;
         Ok(case)
+    }
+
+    /// Prints the name before measuring, so that the report shows where the driver failed.
+    fn item<T: fmt::Display>(
+        &self,
+        name: &str,
+        measure: impl FnOnce() -> Result<T, Failure>,
+    ) -> Result<(), Failure> {
+        print!("{name}  ");
+        io::stdout().flush()?;
+        let value = measure()?;
+        // A lost device seems to finish at once, and only shows in the work after it.
+        self.upload(0);
+        self.submit(|_| ())?;
+        self.problem.check()?;
+        println!("{value}");
+        Ok(())
     }
 
     fn measure(&self) -> Result<(), Failure> {
@@ -404,11 +471,11 @@ impl<'a> Case<'a> {
         };
         let touched: usize = (0..16).map(|turn| brush_tiles(turn, self.tile).len()).sum();
         let name = format!("筆の更新 (平均 {:.1} 枚)", touched as f64 / 16.0);
-        item(&name, || timed(brush))?;
-        item(&format!("全面の合成 ({LAYERS} 層)"), || {
+        self.item(&name, || timed(brush))?;
+        self.item(&format!("全面の合成 ({LAYERS} 層)"), || {
             timed(|_| self.submit(|encoder| self.compose(encoder, 0..all, LAYERS)))
         })?;
-        item("転送 (2048x2048)", || {
+        self.item("転送 (2048x2048)", || {
             timed(|_| {
                 let start = Instant::now();
                 (0..self.pixels.len() as u32).for_each(|slot| self.upload(slot));
@@ -416,14 +483,14 @@ impl<'a> Case<'a> {
                 Ok(start.elapsed())
             })
         })?;
-        item("表示、タイル内", || {
+        self.item("表示、タイル内", || {
             timed(|_| self.submit(|encoder| self.show(encoder, &self.within_tile)))
         })?;
-        item("表示、隣も読む", || {
+        self.item("表示、隣も読む", || {
             timed(|_| self.submit(|encoder| self.show(encoder, &self.with_neighbors)))
         })?;
         for tiles in [1, 16, 256] {
-            item(&format!("読み戻し {tiles} 枚"), || {
+            self.item(&format!("読み戻し {tiles} 枚"), || {
                 let mut busy = Vec::new();
                 let total = timed(|_| {
                     let start = Instant::now();
@@ -735,6 +802,15 @@ mod tests {
         assert_eq!(brush_tiles(0, 128).len(), 9);
         let last = CANVAS[0] / 128 * (CANVAS[1] / 128);
         assert!((0..16).all(|turn| brush_tiles(turn, 128).iter().all(|tile| *tile < last)));
+    }
+
+    #[test]
+    fn the_first_problem_is_kept() {
+        let problem = Problem::default();
+        assert!(problem.check().is_ok());
+        problem.set("lost".to_owned());
+        problem.set("later".to_owned());
+        assert_eq!(problem.check().unwrap_err().to_string(), "lost");
     }
 
     #[test]

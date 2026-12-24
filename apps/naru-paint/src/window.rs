@@ -164,7 +164,7 @@ impl Running {
             painter,
             diagnostics,
             pen_trace: input_watch.map(|watch| PenTrace::new(watch.points)),
-            bench: Bench::Idle,
+            bench: Bench::new(),
             tab: Tab::Info,
             confirmed: false,
         })

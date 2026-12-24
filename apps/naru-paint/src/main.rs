@@ -38,11 +38,11 @@ fn run() -> Result<(), Box<dyn Error>> {
         ["--gpu-bench"] => {
             let finished = gpu_bench::run_all()?;
             println!("{}", fs::read_to_string(gpu_bench::report_path())?);
-            return if finished {
-                Ok(())
-            } else {
-                Err("the GPU measurement did not finish".into())
-            };
+            if !finished {
+                // An error here would replace the one the failed case has written.
+                std::process::exit(1);
+            }
+            return Ok(());
         }
         ["--gpu-bench", index] => {
             return gpu_bench::run_case(index.parse()?, window::backends())
