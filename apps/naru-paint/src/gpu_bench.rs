@@ -146,9 +146,10 @@ pub fn run(backends: Backends, progress: impl Fn(String)) -> Result<String, Fail
                 bits(target)
             );
             progress(title.clone());
-            let bench = Case::new(&device, &queue, &shader, tile, source, target)?;
             writeln!(report, "\n{title}")?;
-            bench.measure(&mut report)?;
+            let measured = Case::new(&device, &queue, &shader, tile, source, target)
+                .and_then(|case| case.measure(&mut report));
+            // A GPU error is the cause of whatever failed after it.
             if let Some(error) = problem
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
@@ -156,6 +157,7 @@ pub fn run(backends: Backends, progress: impl Fn(String)) -> Result<String, Fail
             {
                 return Err(error.into());
             }
+            measured?;
         }
     }
     Ok(report)
