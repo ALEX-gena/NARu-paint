@@ -13,6 +13,13 @@ const SIGNED: &str = include_str!("../fixtures/update.txt");
 const PAYLOAD: &[u8] = include_bytes!("../fixtures/payload.sh");
 const ASSET: &str = "/v1.2.0/payload.sh";
 
+/// Hold this from before the program is written until it has started. A process started meanwhile
+/// by another test inherits the open file, and Linux then refuses to run it ("Text file busy").
+fn one_at_a_time() -> MutexGuard<'static, ()> {
+    static LOCK: Mutex<()> = Mutex::new(());
+    LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 struct Dir(PathBuf);
 
 impl Dir {
@@ -202,6 +209,7 @@ fn a_failed_check_is_reported() {
 #[cfg(unix)]
 #[test]
 fn a_version_that_fails_to_start_is_rolled_back() {
+    let _guard = one_at_a_time();
     let (dir, result) = staged(PAYLOAD);
     let (_, file) = result.unwrap().unwrap();
     let installed = install::swap(&dir.program(), &file).unwrap();
@@ -237,6 +245,7 @@ fn a_replaced_program_keeps_the_previous_version() {
 #[cfg(unix)]
 #[test]
 fn a_failed_restore_leaves_a_program_in_place() {
+    let _guard = one_at_a_time();
     let (dir, result) = staged(PAYLOAD);
     let (_, file) = result.unwrap().unwrap();
     let installed = install::swap(&dir.program(), &file).unwrap();
@@ -257,6 +266,7 @@ fn hold_the_program_open() {
 
 #[test]
 fn a_running_program_can_be_swapped() {
+    let _guard = one_at_a_time();
     let (dir, result) = staged(PAYLOAD);
     let (_, file) = result.unwrap().unwrap();
     fs::copy(env::current_exe().unwrap(), dir.program()).unwrap();
