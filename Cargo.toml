@@ -11,7 +11,12 @@ repository = "https://github.com/ALEX-gena/NARu-paint"
 publish = false
 
 [workspace.dependencies]
+egui = { version = "0.38.1", default-features = false }
+egui-wgpu = { version = "0.38.1", default-features = false, features = ["winit", "wayland", "x11"] }
+egui-winit = { version = "0.38.1", default-features = false, features = ["clipboard", "wayland", "x11"] }
 glam = "0.34.4"
+wgpu = "30.0.2"
+winit = "0.30.13"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

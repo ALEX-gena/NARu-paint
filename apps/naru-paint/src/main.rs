@@ -1,7 +1,46 @@
 #![forbid(unsafe_code)]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::env::consts::{ARCH, OS};
+mod diagnostics;
+mod fonts;
+mod window;
 
-fn main() {
-    println!("NARu-paint {} ({OS} {ARCH})", env!("CARGO_PKG_VERSION"));
+use std::error::Error;
+use std::fs;
+use std::process::ExitCode;
+
+use winit::event_loop::EventLoop;
+
+fn main() -> ExitCode {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        write_report(&info.to_string());
+        default_hook(info);
+    }));
+
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            write_report(&error.to_string());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let fonts = fonts::load()?;
+    let event_loop = EventLoop::new()?;
+    let mut app = window::App::new(fonts);
+    event_loop.run_app(&mut app)?;
+    app.into_result()
+}
+
+/// Release builds on Windows have no console, so the message also goes to a file.
+fn write_report(message: &str) {
+    let text = format!("NARu-paint {}\n{message}\n", env!("CARGO_PKG_VERSION"));
+    eprintln!("{text}");
+    let path = std::env::temp_dir().join("naru-paint-error.txt");
+    if let Err(error) = fs::write(&path, text) {
+        eprintln!("could not write {}: {error}", path.display());
+    }
 }

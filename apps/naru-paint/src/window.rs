@@ -1,0 +1,208 @@
+use std::error::Error;
+use std::pin::pin;
+use std::sync::Arc;
+use std::task::{Context as TaskContext, Poll, Wake, Waker};
+use std::thread::Thread;
+use std::time::Instant;
+
+use egui::{FontDefinitions, ViewportId};
+use egui_wgpu::winit::Painter;
+use egui_wgpu::{RendererOptions, WgpuConfiguration};
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{StartCause, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, ControlFlow};
+use winit::window::{Window, WindowId};
+
+use crate::diagnostics::Diagnostics;
+
+const BACKGROUND: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
+
+pub struct App {
+    fonts: FontDefinitions,
+    state: Option<Running>,
+    error: Option<Box<dyn Error>>,
+}
+
+impl App {
+    pub fn new(fonts: FontDefinitions) -> Self {
+        Self {
+            fonts,
+            state: None,
+            error: None,
+        }
+    }
+
+    pub fn into_result(self) -> Result<(), Box<dyn Error>> {
+        self.error.map_or(Ok(()), Err)
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.state.is_some() {
+            return;
+        }
+        match Running::new(event_loop, self.fonts.clone()) {
+            Ok(state) => self.state = Some(state),
+            Err(error) => {
+                self.error = Some(error);
+                event_loop.exit();
+            }
+        }
+    }
+
+    fn new_events(&mut self, _: &ActiveEventLoop, cause: StartCause) {
+        if let (StartCause::ResumeTimeReached { .. }, Some(state)) = (cause, &self.state) {
+            state.window.request_redraw();
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
+        if let Some(state) = &mut self.state {
+            state.handle(event_loop, &event);
+        }
+    }
+
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(mut state) = self.state.take() {
+            state.painter.destroy();
+        }
+    }
+}
+
+struct Running {
+    window: Arc<Window>,
+    context: egui::Context,
+    input: egui_winit::State,
+    painter: Painter,
+    diagnostics: Diagnostics,
+}
+
+impl Running {
+    fn new(event_loop: &ActiveEventLoop, fonts: FontDefinitions) -> Result<Self, Box<dyn Error>> {
+        let attributes = Window::default_attributes()
+            .with_title("NARu-paint")
+            .with_inner_size(LogicalSize::new(720.0, 480.0));
+        let window = Arc::new(event_loop.create_window(attributes)?);
+        let context = egui::Context::default();
+        context.set_fonts(fonts);
+
+        let mut painter = block_on(Painter::new(
+            context.clone(),
+            WgpuConfiguration::default(),
+            false,
+            RendererOptions::default(),
+        ));
+        block_on(painter.set_window(ViewportId::ROOT, Some(window.clone())))?;
+        let render_state = painter
+            .render_state()
+            .ok_or("the GPU was not initialized")?;
+        let diagnostics = Diagnostics::new(
+            render_state.adapter.get_info(),
+            painter.surface_config().present_mode,
+        );
+        let input = egui_winit::State::new(
+            context.clone(),
+            ViewportId::ROOT,
+            &window,
+            Some(window.scale_factor() as f32),
+            window.theme(),
+            painter.max_texture_side(),
+        );
+        window.request_redraw();
+        Ok(Self {
+            window,
+            context,
+            input,
+            painter,
+            diagnostics,
+        })
+    }
+
+    fn handle(&mut self, event_loop: &ActiveEventLoop, event: &WindowEvent) {
+        match event {
+            WindowEvent::RedrawRequested => return self.draw(event_loop),
+            WindowEvent::CloseRequested => return event_loop.exit(),
+            WindowEvent::Resized(size) => {
+                if let (Ok(width), Ok(height)) = (size.width.try_into(), size.height.try_into()) {
+                    self.painter
+                        .on_window_resized(ViewportId::ROOT, width, height);
+                }
+            }
+            WindowEvent::Touch(touch) => self.diagnostics.last_touch = Some(*touch),
+            _ => {}
+        }
+        if self.input.on_window_event(&self.window, event).repaint {
+            self.window.request_redraw();
+        }
+    }
+
+    fn draw(&mut self, event_loop: &ActiveEventLoop) {
+        let size = self.window.inner_size();
+        if size.width == 0 || size.height == 0 {
+            return;
+        }
+        let input = self.input.take_egui_input(&self.window);
+        let mut output = self.context.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                self.diagnostics
+                    .show(ui, self.window.scale_factor(), size.into());
+            });
+        });
+        self.input
+            .handle_platform_output(&self.window, output.platform_output);
+
+        let mut surface = self.painter.surface_config();
+        if surface.present_mode != self.diagnostics.present_mode {
+            surface.present_mode = self.diagnostics.present_mode;
+            self.painter.set_surface_config(surface);
+        }
+        let primitives = self
+            .context
+            .tessellate(output.shapes, output.pixels_per_point);
+        self.painter.paint_and_update_textures(
+            ViewportId::ROOT,
+            output.pixels_per_point,
+            BACKGROUND,
+            &primitives,
+            &mut output.textures_delta,
+            Vec::new(),
+            &self.window,
+        );
+
+        let delay = output
+            .viewport_output
+            .get(&ViewportId::ROOT)
+            .map(|viewport| viewport.repaint_delay);
+        match delay {
+            Some(delay) if delay.is_zero() => self.window.request_redraw(),
+            Some(delay) => event_loop.set_control_flow(
+                Instant::now()
+                    .checked_add(delay)
+                    .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+            ),
+            None => event_loop.set_control_flow(ControlFlow::Wait),
+        }
+    }
+}
+
+struct Unpark(Thread);
+
+impl Wake for Unpark {
+    fn wake(self: Arc<Self>) {
+        self.0.unpark();
+    }
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let mut context = TaskContext::from_waker(&waker);
+    loop {
+        match future.as_mut().poll(&mut context) {
+            Poll::Ready(output) => return output,
+            Poll::Pending => std::thread::park(),
+        }
+    }
+}
