@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use egui::{FontDefinitions, ViewportId};
 use egui_wgpu::winit::Painter;
-use egui_wgpu::{RendererOptions, WgpuConfiguration};
+use egui_wgpu::{RendererOptions, WgpuConfiguration, WgpuSetupCreateNew};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{StartCause, WindowEvent};
@@ -90,7 +90,10 @@ impl Running {
 
         let mut painter = block_on(Painter::new(
             context.clone(),
-            WgpuConfiguration::default(),
+            WgpuConfiguration {
+                wgpu_setup: gpu_setup(event_loop).into(),
+                ..WgpuConfiguration::default()
+            },
             false,
             RendererOptions::default(),
         ));
@@ -185,6 +188,16 @@ impl Running {
             None => event_loop.set_control_flow(ControlFlow::Wait),
         }
     }
+}
+
+fn gpu_setup(event_loop: &ActiveEventLoop) -> WgpuSetupCreateNew {
+    let mut setup = WgpuSetupCreateNew::from_display_handle(event_loop.owned_display_handle());
+    if cfg!(windows) {
+        // Old Intel Vulkan drivers crash the process (igvk64.dll 27.20.100.8478),
+        // so Vulkan is only touched when WGPU_BACKEND asks for it.
+        setup.instance_descriptor.backends = (wgpu::Backends::DX12 | wgpu::Backends::GL).with_env();
+    }
+    setup
 }
 
 struct Unpark(Thread);
