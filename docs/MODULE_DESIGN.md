@@ -139,6 +139,14 @@ pub fn app_dirs() -> Result<AppDirs, Error>;
 - **エラー**: ペン入力の初期化に失敗したらマウス入力で続け、理由を画面に示す。
 - **テスト**: 記録した OS イベントから共通形式への変換、置換途中の失敗。詳細は [TABLET_INPUT](TABLET_INPUT.md)。
 
+## naru-update
+
+- **責任**: 更新の確認、取得、検証、実行ファイルの入れ替え。通信を行う唯一のクレート。
+- **持たないもの**: 通知画面(ui)、未保存の作品の確認(app)。
+- **依存**: core
+
+API、エラー、テストは [UPDATE](UPDATE.md) にまとめる。
+
 ## naru-brush (Paint Engine)
 
 - **責任**: 手ブレ補正、補間、ダブの生成、ストロークの描画。CPU と GPU の両方。

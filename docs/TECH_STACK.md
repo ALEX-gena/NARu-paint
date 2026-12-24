@@ -71,6 +71,10 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 | JPEG、TIFF、WebP | image 0.25 | MIT OR Apache-2.0 | 形式ごとの機能フラグで絞る。可逆・不可逆の対応は未確認 | U-21 |
 | OpenRaster の入れ物 | zip 9.10 | MIT | XML の読み書きに使うクレートは未調査 | 08 の着手時 |
 | 乱数 | getrandom 0.4 | MIT OR Apache-2.0 | 作品の識別子の生成 | U-21 |
+| 更新: 通信 | ureq 3.6 | MIT OR Apache-2.0 | 同期型。TLS の実装を含む依存全体を確かめる | U-22 |
+| 更新: 署名 | minisign-verify 0.3 | MIT | 検証だけを行う | U-22 |
+| 更新: ハッシュ | sha2 0.11 | MIT OR Apache-2.0 | - | U-22 |
+| 更新: 版の比較 | semver 1.0 | MIT OR Apache-2.0 | - | U-22 |
 | 検査値 | crc32fast 1.5 | MIT OR Apache-2.0 | NART の CRC-32 | 01 |
 | 半精度 | half 2.7 | MIT OR Apache-2.0 | 16F タイルを採る場合 | U-02 |
 | テキスト | parley 0.14 / cosmic-text 0.19 | いずれも MIT / Apache-2.0 | 縦書きの対応は未確認。parley は Rust 1.96 が必要 | U-09 |

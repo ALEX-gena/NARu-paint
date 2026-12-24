@@ -37,6 +37,7 @@ NARu-paint/
 │   ├── naru-document/      作品データ、タイル、Edit、履歴
 │   ├── naru-gpu/           デバイス、タイルアトラス、読み戻し
 │   ├── naru-platform/      ペン入力、ファイル置換、保存場所
+│   ├── naru-update/        更新の確認、取得、入れ替え
 │   ├── naru-color/         naru-brush/      naru-layer/
 │   ├── naru-canvas/        naru-vector/     naru-ruler/
 │   ├── naru-scene3d/       naru-animation/  naru-comic/
@@ -48,7 +49,7 @@ NARu-paint/
 
 クレートは中身を実装するフェーズで作る。空のクレートを先に並べない。
 
-要求された 12 システムのほかに 5 つを置く理由:
+要求された 12 システムのほかに 6 つを置く理由:
 
 | クレート | 理由 |
 |---|---|
@@ -56,6 +57,7 @@ NARu-paint/
 | `naru-document` | 作品データを1か所にまとめ、GPU・UI・ファイル形式から切り離す |
 | `naru-gpu` | デバイス喪失、メモリー上限、アトラスを一括で扱う |
 | `naru-platform` | OS の差を隔離する |
+| `naru-update` | 通信と実行ファイルの入れ替えを1か所に閉じ込める |
 | `naru-app` | エンジンを組み合わせる層。UI なしで動かせるので結合テストの対象になる |
 
 ## 依存関係
@@ -68,6 +70,7 @@ NARu-paint/
 | `naru-color` | core |
 | `naru-gpu` | core |
 | `naru-platform` | core |
+| `naru-update` | core |
 | `naru-document` | core、color |
 | `naru-brush` | core、color、document、gpu |
 | `naru-layer` | core、color、document |
@@ -81,7 +84,7 @@ NARu-paint/
 | `naru-plugin` | core、document |
 | `naru-app` | ui と実行ファイルを除く全クレート |
 | `naru-ui` | core、color、document、app |
-| `naru-paint` | app、ui、platform、gpu、core |
+| `naru-paint` | app、ui、platform、update、gpu、core |
 
 上から順に並べると、どの依存も自分より上の行だけを向くため循環しない。Cargo もパッケージ間の通常依存の循環を拒否する。表との一致は `cargo tree` の出力を使う検査を CI に置いて確かめる (V-01)。
 
@@ -150,7 +153,7 @@ UI は読み取り専用の参照から画面を作り、変更は `AppCommand` 
 | I/O(1本) | 保存、読み込み、SQLite | - |
 | ペン入力(必要な環境のみ) | OS からの受信と時刻付け | 描画処理 |
 
-- 非同期ランタイムは入れない。通信がなく、必要なのは計算とファイル処理だけなので、スレッドとチャネルで足りる。
+- 非同期ランタイムは入れない。必要なのは計算、ファイル処理、更新の取得だけなので、スレッドとチャネルで足りる。
 - 描画処理を専用スレッドに分けるかは未決定 (U-05)。メインスレッドだけで入力遅延の目標を満たせるなら分けない。
 - ジョブには `JobId`、元になった `Revision`、中止フラグを付ける。完了時に対象レイヤーの `LayerNode::revision` が進んでいれば、結果を捨てて必要なら再実行する。
 - 終了時は、保存ジョブの完了を待ち、その他は中止する。
