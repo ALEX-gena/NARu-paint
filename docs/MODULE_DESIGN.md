@@ -134,6 +134,7 @@ pub fn replace_file(temp: &Path, target: &Path) -> Result<(), ReplaceError>;
 pub fn app_dirs() -> Result<AppDirs, Error>;
 ```
 
+- **内部構造**: `tablet`(`pointer`、`wintab`、`wayland`、`x11`、`normalize`)、`fs`、`dirs`。
 - **unsafe**: OS の呼び出しに必要な箇所だけ許す。1つの呼び出しを小さな関数で包み、`// SAFETY:` に前提を書く。
 - **エラー**: ペン入力の初期化に失敗したらマウス入力で続け、理由を画面に示す。
 - **テスト**: 記録した OS イベントから共通形式への変換、置換途中の失敗。詳細は [TABLET_INPUT](TABLET_INPUT.md)。
@@ -179,6 +180,7 @@ pub fn composite_tile(plan: &CompositePlan, src: &dyn TileSource, at: TileCoord)
 ```
 
 - **`CompositePlan`**: 木を平らにした命令列。`PushGroup`、`Draw { layer, blend, opacity, clip, mask }`、`PopGroup` からなる。CPU と GPU が同じ命令列を実行する。
+- **内部構造**: `ops`、`plan`、`blend`(合成式)、`composite`。
 - **エラー**: 結合できない組み合わせ(ロック中など)は理由付きで断る。
 - **テスト**: 手計算した小さな画像、通過フォルダー、クリッピングの連続、不透明度の境界。
 
@@ -196,6 +198,7 @@ impl CanvasRenderer {
 }
 ```
 
+- **内部構造**: `viewport`、`visibility`、`compositor`、`cache`、`overlay`、`shaders`。
 - **エラー**: 足りないタイルがあれば低解像度の代わりを出し、次のフレームで補う。
 - **テスト**: 画面座標と作品座標の往復、変更範囲から求めた再合成タイル、CPU 基準合成との比較。
 
@@ -210,6 +213,7 @@ pub fn tessellate(data: &VectorData, tolerance: f32) -> Result<Mesh, Error>;
 pub fn hit_test(data: &VectorData, at: DVec2, radius: f64) -> Option<PathHit>;
 ```
 
+- **内部構造**: `edit`、`stroke_width`、`tessellate`、`hit`。
 - **未検証**: 節点ごとに幅が変わる線を lyon で満足に描けるか。Phase 04 の最初に確かめる。
 - **エラー**: 非有限の座標、節点の上限超過を拒否する。
 - **テスト**: 退化したパス、自己交差、拡大時の誤差。
@@ -227,6 +231,7 @@ impl SnapSession {
 }
 ```
 
+- **内部構造**: 定規の種類ごとの吸着関数と、選んだ線を保つ `SnapSession`。
 - **規則**: パース定規は、描き始めの動きからどの消失点へ向かうかを決め、ストロークが終わるまで変えない。対称定規は1つの入力を複数のストロークに増やし、履歴では1件とする。
 - **エラー**: 消失点と始点が重なるときは吸着しない。
 - **テスト**: 無限遠に近い消失点、水平・垂直、吸着の途中で線が切り替わらないこと。
@@ -244,6 +249,7 @@ impl SceneRenderer {
 }
 ```
 
+- **内部構造**: `import`、`pose`、`camera`、`renderer`、`outline`。
 - **線画抽出**: 深度・法線・ID の境目から線を作る。ラスターレイヤーへの変換は app が `Edit` として行う。
 - **安全**: 頂点数、画像の大きさ、ノードの深さに上限を設ける。外部 URI は、モデルと同じフォルダー以下の相対パスだけを許す。
 - **エラー**: `extensionsRequired` に未対応の拡張があれば、名前を示して断る。
@@ -259,6 +265,7 @@ impl SceneRenderer {
 pub fn evaluate(timeline: &Timeline, frame: i32) -> FrameState; // 表示するセルと変形
 ```
 
+- **内部構造**: `evaluate`、`onion`、`clock`。
 - **エラー**: 存在しないセルの参照は空として扱い、警告を返す。
 - **テスト**: 区間の境界、29.97 fps の長時間のずれ、空のトラック。
 
@@ -273,6 +280,7 @@ pub fn split_frame(frame: &Frame, line: Line, gutter: f64) -> Result<(Frame, Fra
 pub fn layout_text(block: &TextBlock, fonts: &FontSet) -> Result<TextLayout, Error>;
 ```
 
+- **内部構造**: `pages`、`frames`、`balloons`、`tone`、`text`。
 - **未決定**: 縦書き、ルビ、禁則に対応する組版の実装 (U-09)。
 - **エラー**: フォントがないときは代わりのフォントで表示し、不足している名前を示す。元の指定は書き換えない。
 - **テスト**: 斜めの分割、細すぎるコマ、縦書きの約物。
@@ -311,6 +319,22 @@ pub trait Codec {
 - **責任**: Lua の実行、権限の確認、API の版管理。Phase 09 まで作らない。
 - **依存**: core、document、外部は mlua
 
+```rust
+pub trait PluginHost: Send { // naru-app が実装する
+    fn filter(&self, name: &str, args: &FilterArgs, src: &TileMap) -> Result<TileMap, HostError>;
+    fn ask(&self, form: &FormSpec) -> Result<Option<FormValues>, HostError>;
+}
+impl PluginRuntime {
+    pub fn load(dir: &Path, granted: &Permissions) -> Result<Self, Error>;
+    pub fn commands(&self) -> &[CommandInfo];
+    pub fn run(&mut self, command: &str, doc: DocumentSnapshot, host: &dyn PluginHost, ctl: &JobControl) -> Result<Edit, Error>;
+}
+```
+
+- **内部構造**: `manifest`、`sandbox`、`api`(版ごと)、`limits`。
+- **エラー**: 設定ファイルの誤り、権限不足、Lua のエラー、上限超過、中止を区別する。どの場合も `Edit` を返さない。
+- **テスト**: 権限の迂回、無限ループ、大量確保、途中の失敗。
+
 プラグインは `DocumentSnapshot` を読み、`Edit` を返す。ホストの機能は `naru-app` が trait の実装として渡すので、逆向きの依存は生じない。詳細は [PLUGIN_API](PLUGIN_API.md)。
 
 ## naru-app
@@ -328,6 +352,8 @@ impl App {
 }
 ```
 
+- **内部構造**: `session`(作品、履歴、未確定ストローク)、`tools`、`jobs`、`autosave`、`settings`。
+- **エラー**: 各エンジンのエラーを、失敗した操作と影響範囲を付けて `AppView` の通知一覧へ載せる。`dispatch` が失敗しても作品は変わらない。続行できない場合だけ実行ファイルへ返す。
 - **肥大の防止**: 計算が必要になったら該当エンジンへ移す。`naru-app` は順序と所有だけを決める。
 - **テスト**: 画面も GPU もない状態で、新規作成、描画、Undo、保存、再読み込みを通す。
 
@@ -342,4 +368,6 @@ impl Ui {
 }
 ```
 
+- **内部構造**: `panels`、`dock`、`shortcuts`、`i18n`、`notifications`。
+- **エラー**: 自身では復旧処理をせず、`AppView` の通知を表示する。壊れた配置は初期配置に戻し、足りない翻訳は英語で出す。
 - **テスト**: 操作から出る `AppCommand`、配置の保存と復元。詳細は [UI_DESIGN](UI_DESIGN.md)。
