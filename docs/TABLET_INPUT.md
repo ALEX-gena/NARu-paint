@@ -4,14 +4,14 @@
 
 ## 確認状況
 
-2026-12-24 時点。ペンの値を実機で受け取れた例はまだない。
+2026-12-24 時点。実機では、winit の `Touch` で位置と筆圧が届くことだけを確かめた。傾き、途中の点、精度は未確認。
 
 | 内容 | 根拠 | 状態 |
 |---|---|---|
 | winit 0.30.13 は Wayland の tablet-v2 を扱わない | ソースに該当する処理がない | 確認済み(ソース) |
 | winit 0.30.13 は Windows のペン入力を Pointer API で読む分岐を持つ | ソース | 確認済み(ソース)。傾きと回転の公開はない見込み |
-| v0.0.3(winit 0.30.13)では、Windows Ink が有効でも Deco 01 V2 のペンが `Touch` として届かない | 共同開発者の Windows 11 機 | 確認済み(実機)。原因は未特定 |
-| winit 0.30.13 は、`GetPointerFrameInfoHistory` か `GetPointerDeviceRects` が失敗すると、ペン入力を通知せずに捨てる | ソース | 確認済み(ソース)。上の原因かは未確認 |
+| v0.0.3(winit 0.30.13)で、Deco 01 V2 のペンの位置と筆圧が `Touch` として届く | 共同開発者の Windows 11 機。筆圧は口頭の報告で、数値の記録はない | 確認済み(実機)。最初は反応せず、後で反応した。違いは未特定 |
+| winit 0.30.13 は、`GetPointerFrameInfoHistory` か `GetPointerDeviceRects` が失敗すると、ペン入力を通知せずに捨てる | ソース | 確認済み(ソース)。実機で起きるかは未確認 |
 | winit 0.31 は Wayland、Windows、Web のペンに対応 | 公式リリースノート | beta 版。X11 の記載はない |
 | octotablet 0.1.0 は tablet-v2 と Windows RealTimeStylus に対応、X11 は未実装 | README | 実機は未検証 |
 | Pointer API は筆圧 0〜1024、傾き ±90 度、回転 0〜359 度 | Microsoft の文書 | 確認済み(文書) |
