@@ -56,6 +56,8 @@ const CASES: [(u32, TextureFormat, TextureFormat); 6] = [
     (128, HALF, HALF),
 ];
 
+/// The last line of a report. Without it the measurement still runs, or was cut off.
+const END: &str = "計測は終わりです。";
 const READ_INTERVAL: Duration = Duration::from_millis(300);
 
 /// The measurement runs in other processes, because it can take the GPU driver down.
@@ -85,19 +87,22 @@ impl Bench {
         self.update(ui);
         ui.label("GPU の速さを 1 分ほど測ります。その間はほかの操作を控えてください。");
         ui.label(format!(
-            "画面や窓が消えたら GPU の不具合です。1 分待って開き直すと、ここに結果が出ます。\n\
+            "画面や窓が消えたら GPU の不具合です。開き直すと、ここに結果が出ます。\n\
+             最後に「{END}」と出たら、結果を送ってください。\n\
              ファイル: {}",
             report_path().display()
         ));
         if matches!(self.state, BenchState::Running(_)) {
             ui.label("計測中です。");
         } else if ui.button("計測を始める").clicked() {
-            self.state = match start() {
-                Ok(child) => BenchState::Running(child),
-                Err(error) => BenchState::Failed(error.to_string()),
-            };
-            self.report.clear();
-            self.next_read = Instant::now() + READ_INTERVAL;
+            match start() {
+                Ok(child) => {
+                    self.state = BenchState::Running(child);
+                    self.report.clear();
+                    self.next_read = Instant::now() + READ_INTERVAL;
+                }
+                Err(error) => self.state = BenchState::Failed(error.to_string()),
+            }
             ui.ctx().request_repaint();
         }
         if let BenchState::Failed(error) = &self.state {
@@ -115,18 +120,21 @@ impl Bench {
     }
 
     fn update(&mut self, ui: &Ui) {
-        let BenchState::Running(child) = &mut self.state else {
+        let running = matches!(self.state, BenchState::Running(_));
+        if !running && (self.report.is_empty() || self.report.trim_end().ends_with(END)) {
             return;
-        };
+        }
         ui.ctx().request_repaint_after(READ_INTERVAL);
         if Instant::now() < self.next_read {
             return;
         }
         self.next_read = Instant::now() + READ_INTERVAL;
-        match child.try_wait() {
-            Ok(None) => {}
-            Ok(Some(_)) => self.state = BenchState::Idle,
-            Err(error) => self.state = BenchState::Failed(error.to_string()),
+        if let BenchState::Running(child) = &mut self.state {
+            match child.try_wait() {
+                Ok(None) => {}
+                Ok(Some(_)) => self.state = BenchState::Idle,
+                Err(error) => self.state = BenchState::Failed(error.to_string()),
+            }
         }
         self.report = read_report();
     }
@@ -198,6 +206,7 @@ pub fn run_all() -> io::Result<bool> {
             break;
         }
     }
+    writeln!(file, "\n{END}")?;
     Ok(failures == 0)
 }
 
