@@ -224,7 +224,7 @@ impl Running {
                     }
                 }
                 if self.tab == Tab::Gpu {
-                    return self.bench.show(ui, self.diagnostics.adapter.backend.into());
+                    return self.bench.show(ui);
                 }
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)

@@ -79,5 +79,6 @@ jobs:
         shell: pwsh
         run: |
           target/release/naru-paint.exe --gpu-bench | Tee-Object -Variable report
+          if ($LASTEXITCODE -ne 0) { throw "exit code $LASTEXITCODE" }
           if ("$report" -notmatch "\[128 px.*16F.*16F") { throw "the measurement did not finish" }
         timeout-minutes: 5

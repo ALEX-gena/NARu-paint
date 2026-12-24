@@ -1,8 +1,13 @@
 //! Measures tile sizes and pixel formats, to settle U-01, U-02 and U-05 in the roadmap.
 
+use std::env;
 use std::error::Error;
-use std::fmt::{self, Write as _};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::fmt;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -37,75 +42,141 @@ const TIME_PER_ITEM: Duration = Duration::from_millis(500);
 const BYTE: TextureFormat = TextureFormat::Rgba8Unorm;
 const HALF: TextureFormat = TextureFormat::Rgba16Float;
 
+/// Longer than any case takes, even without a real GPU.
+const CASE_LIMIT: Duration = Duration::from_secs(90);
+/// Windows itself stops after several GPU resets within a minute.
+const MAX_FAILURES: u32 = 2;
+
+const CASES: [(u32, TextureFormat, TextureFormat); 6] = [
+    (256, BYTE, BYTE),
+    (256, BYTE, HALF),
+    (256, HALF, HALF),
+    (128, BYTE, BYTE),
+    (128, BYTE, HALF),
+    (128, HALF, HALF),
+];
+
+/// The measurement runs in other processes, because it can take the GPU driver down.
 pub enum Bench {
     Idle,
-    Running(Receiver<Message>, String),
-    Done(String),
-}
-
-pub enum Message {
-    Progress(String),
-    Done(String),
+    Running(Child),
+    Done,
+    Failed(String),
 }
 
 impl Bench {
-    pub fn show(&mut self, ui: &mut Ui, backends: Backends) {
-        self.receive();
-        ui.label("GPU の速さを 1 分ほど測ります。その間はほかの操作を控えてください。");
-        match self {
-            Self::Running(_, progress) => {
-                ui.label(format!("計測中: {progress}"));
-                ui.ctx().request_repaint_after(Duration::from_millis(200));
+    pub fn show(&mut self, ui: &mut Ui) {
+        if let Self::Running(child) = self {
+            match child.try_wait() {
+                Ok(None) => ui.ctx().request_repaint_after(Duration::from_millis(300)),
+                Ok(Some(_)) => *self = Self::Done,
+                Err(error) => *self = Self::Failed(error.to_string()),
             }
-            Self::Idle | Self::Done(_) => {
+        }
+        ui.label("GPU の速さを 1 分ほど測ります。その間はほかの操作を控えてください。");
+        ui.label("画面が一瞬消えたら GPU の不具合です。そのまま待ち、結果を送ってください。");
+        match self {
+            Self::Running(_) => {
+                ui.label("計測中です。");
+            }
+            Self::Idle | Self::Done | Self::Failed(_) => {
                 if ui.button("計測を始める").clicked() {
-                    *self = Self::start(backends);
+                    *self = Self::start().unwrap_or_else(|error| Self::Failed(error.to_string()));
                     ui.ctx().request_repaint();
                 }
             }
         }
-        if let Self::Done(report) = self {
-            if ui.button("結果をコピー").clicked() {
-                ui.ctx().copy_text(report.clone());
+        let report = match self {
+            Self::Idle => return,
+            Self::Failed(error) => format!("計測を始められませんでした。\n{error}"),
+            Self::Running(_) | Self::Done => {
+                let bytes = fs::read(report_path()).unwrap_or_default();
+                String::from_utf8_lossy(&bytes).into_owned()
             }
-            egui::ScrollArea::both().show(ui, |ui| ui.monospace(report.as_str()));
+        };
+        if ui.button("結果をコピー").clicked() {
+            ui.ctx().copy_text(report.clone());
         }
+        egui::ScrollArea::both()
+            .stick_to_bottom(true)
+            .show(ui, |ui| ui.monospace(report));
     }
 
-    fn start(backends: Backends) -> Self {
-        let (sender, receiver) = mpsc::channel();
-        let spawned = thread::Builder::new()
-            .name("gpu bench".to_owned())
-            .spawn(move || {
-                let progress = |text: String| {
-                    // The window may already be closed.
-                    let _ = sender.send(Message::Progress(text));
-                };
-                let report = run(backends, progress)
-                    .unwrap_or_else(|error| format!("計測できませんでした。\n{error}"));
-                let _ = sender.send(Message::Done(report));
-            });
-        match spawned {
-            Ok(_) => Self::Running(receiver, "準備".to_owned()),
-            Err(error) => Self::Done(format!("計測を始められませんでした。\n{error}")),
-        }
-    }
-
-    fn receive(&mut self) {
-        while let Self::Running(receiver, progress) = self {
-            match receiver.try_recv() {
-                Ok(Message::Progress(text)) => *progress = text,
-                Ok(Message::Done(report)) => *self = Self::Done(report),
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    *self = Self::Done("計測が途中で止まりました。".to_owned());
-                }
-            }
-        }
+    fn start() -> io::Result<Self> {
+        // The old report would show until the new one is created.
+        File::create(report_path())?;
+        Command::new(env::current_exe()?)
+            .arg("--gpu-bench")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .map(Self::Running)
     }
 }
 
-pub fn run(backends: Backends, progress: impl Fn(String)) -> Result<String, Failure> {
+/// Kept as a file, so that the results remain if the window closes.
+pub fn report_path() -> PathBuf {
+    env::temp_dir().join("naru-paint-gpu.txt")
+}
+
+/// Runs every case in its own process. This one never touches the GPU.
+/// Returns whether all of them finished.
+pub fn run_all() -> io::Result<bool> {
+    File::create(report_path())?;
+    let mut file = File::options().append(true).open(report_path())?;
+    let build = if cfg!(debug_assertions) {
+        "debug"
+    } else {
+        "release"
+    };
+    let version = env!("CARGO_PKG_VERSION");
+    writeln!(file, "NARu-paint {version} GPU の計測 ({build})")?;
+    writeln!(file, "単位 ms、中央値 / 95%")?;
+    let mut failures = 0;
+    for index in 0..CASES.len() {
+        let child = Command::new(env::current_exe()?)
+            .args(["--gpu-bench", &index.to_string()])
+            .stdin(Stdio::null())
+            .stdout(file.try_clone()?)
+            .stderr(file.try_clone()?)
+            .spawn()?;
+        let status = wait(child, CASE_LIMIT)?;
+        if status.is_some_and(|status| status.success()) {
+            continue;
+        }
+        failures += 1;
+        let reason = status.map_or_else(|| "時間切れ".to_owned(), |status| status.to_string());
+        writeln!(file, "\n途中で止まりました ({reason})")?;
+        if failures == MAX_FAILURES {
+            writeln!(file, "\n失敗が続いたので、残りは測っていません。")?;
+            break;
+        }
+    }
+    Ok(failures == 0)
+}
+
+/// Returns `None` when the process had to be stopped.
+fn wait(mut child: Child, limit: Duration) -> io::Result<Option<ExitStatus>> {
+    let start = Instant::now();
+    while start.elapsed() < limit {
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    child.kill()?;
+    child.wait()?;
+    Ok(None)
+}
+
+pub fn run_case(index: usize, backends: Backends) -> Result<(), Failure> {
+    let &(tile, source, target) = CASES.get(index).ok_or("no such case")?;
+    println!(
+        "\n[{tile} px、レイヤー {}、合成 {}]",
+        bits(source),
+        bits(target)
+    );
     let mut descriptor = InstanceDescriptor::new_without_display_handle();
     descriptor.backends = backends;
     let instance = Instance::new(descriptor);
@@ -113,7 +184,13 @@ pub fn run(backends: Backends, progress: impl Fn(String)) -> Result<String, Fail
         power_preference: PowerPreference::HighPerformance,
         ..RequestAdapterOptions::default()
     }))?;
-    let info = adapter.get_info();
+    if index == 0 {
+        let info = adapter.get_info();
+        println!(
+            "GPU: {} / {:?} / {} {}",
+            info.name, info.backend, info.driver, info.driver_info
+        );
+    }
     let (device, queue) = block_on(adapter.request_device(&DeviceDescriptor::default()))?;
     let problem = Arc::new(Mutex::new(None));
     let shared = Arc::clone(&problem);
@@ -124,43 +201,28 @@ pub fn run(backends: Backends, progress: impl Fn(String)) -> Result<String, Fail
             .get_or_insert_with(|| error.to_string());
     }));
     let shader = device.create_shader_module(wgpu::include_wgsl!("gpu_bench.wgsl"));
-
-    let mut report = format!(
-        "NARu-paint {} GPU の計測 ({})\nGPU: {} / {:?} / {} {}\n単位 ms、中央値 / 95%\n",
-        env!("CARGO_PKG_VERSION"),
-        if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        },
-        info.name,
-        info.backend,
-        info.driver,
-        info.driver_info,
-    );
-    for tile in [256, 128] {
-        for (source, target) in [(BYTE, BYTE), (BYTE, HALF), (HALF, HALF)] {
-            let title = format!(
-                "[{tile} px、レイヤー {}、合成 {}]",
-                bits(source),
-                bits(target)
-            );
-            progress(title.clone());
-            writeln!(report, "\n{title}")?;
-            let measured = Case::new(&device, &queue, &shader, tile, source, target)
-                .and_then(|case| case.measure(&mut report));
-            // A GPU error is the cause of whatever failed after it.
-            if let Some(error) = problem
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take()
-            {
-                return Err(error.into());
-            }
-            measured?;
-        }
+    let measured =
+        Case::new(&device, &queue, &shader, tile, source, target).and_then(|case| case.measure());
+    // A GPU error is the cause of whatever failed after it.
+    if let Some(error) = problem
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take()
+    {
+        return Err(error.into());
     }
-    Ok(report)
+    measured
+}
+
+/// Prints the name before measuring, so that the report shows where the driver failed.
+fn item<T: fmt::Display>(
+    name: &str,
+    measure: impl FnOnce() -> Result<T, Failure>,
+) -> Result<(), Failure> {
+    print!("{name}  ");
+    io::stdout().flush()?;
+    println!("{}", measure()?);
+    Ok(())
 }
 
 fn bits(format: TextureFormat) -> &'static str {
@@ -320,14 +382,16 @@ impl<'a> Case<'a> {
             screen: texture(SCREEN, 1, BYTE, TextureUsages::RENDER_ATTACHMENT)
                 .create_view(&TextureViewDescriptor::default()),
         };
-        for slot in 0..slots {
-            case.upload(slot);
-        }
-        case.check()?;
+        item("準備の転送", || {
+            (0..slots).for_each(|slot| case.upload(slot));
+            case.submit(|_| ())?;
+            Ok("済み")
+        })?;
+        item("合成の照合", || case.check().map(|()| "一致"))?;
         Ok(case)
     }
 
-    fn measure(&self, report: &mut String) -> Result<(), Failure> {
+    fn measure(&self) -> Result<(), Failure> {
         let all = self.target_views.len() as u32;
         let brush = |turn: usize| {
             let start = Instant::now();
@@ -339,46 +403,37 @@ impl<'a> Case<'a> {
             Ok(start.elapsed())
         };
         let touched: usize = (0..16).map(|turn| brush_tiles(turn, self.tile).len()).sum();
-        writeln!(
-            report,
-            "筆の更新 (平均 {:.1} 枚)  {}",
-            touched as f64 / 16.0,
-            timed(brush)?
-        )?;
-        writeln!(
-            report,
-            "全面の合成 ({LAYERS} 層)  {}",
-            timed(|_| self.submit(|encoder| self.compose(encoder, 0..all, LAYERS)))?
-        )?;
-        writeln!(
-            report,
-            "転送 (2048x2048)  {}",
+        let name = format!("筆の更新 (平均 {:.1} 枚)", touched as f64 / 16.0);
+        item(&name, || timed(brush))?;
+        item(&format!("全面の合成 ({LAYERS} 層)"), || {
+            timed(|_| self.submit(|encoder| self.compose(encoder, 0..all, LAYERS)))
+        })?;
+        item("転送 (2048x2048)", || {
             timed(|_| {
                 let start = Instant::now();
                 (0..self.pixels.len() as u32).for_each(|slot| self.upload(slot));
                 self.submit(|_| ())?;
                 Ok(start.elapsed())
-            })?
-        )?;
-        writeln!(
-            report,
-            "表示  タイル内 {}、隣も読む {}",
-            timed(|_| self.submit(|encoder| self.show(encoder, &self.within_tile)))?,
-            timed(|_| self.submit(|encoder| self.show(encoder, &self.with_neighbors)))?
-        )?;
+            })
+        })?;
+        item("表示、タイル内", || {
+            timed(|_| self.submit(|encoder| self.show(encoder, &self.within_tile)))
+        })?;
+        item("表示、隣も読む", || {
+            timed(|_| self.submit(|encoder| self.show(encoder, &self.with_neighbors)))
+        })?;
         for tiles in [1, 16, 256] {
-            let mut busy = Vec::new();
-            let total = timed(|_| {
-                let start = Instant::now();
-                let (_, blocked) = self.read_back(tiles)?;
-                busy.push(blocked);
-                Ok(start.elapsed())
+            item(&format!("読み戻し {tiles} 枚"), || {
+                let mut busy = Vec::new();
+                let total = timed(|_| {
+                    let start = Instant::now();
+                    let (_, blocked) = self.read_back(tiles)?;
+                    busy.push(blocked);
+                    Ok(start.elapsed())
+                })?;
+                let busy = Times::of(busy.split_off(WARM_UP));
+                Ok(format!("{total}、うち占有 {busy}"))
             })?;
-            writeln!(
-                report,
-                "読み戻し {tiles} 枚  {total}、うち占有 {}",
-                Times::of(busy.split_off(WARM_UP))
-            )?;
         }
         Ok(())
     }

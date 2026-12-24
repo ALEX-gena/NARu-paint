@@ -33,10 +33,22 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    if std::env::args().nth(1).as_deref() == Some("--gpu-bench") {
-        let report = gpu_bench::run(window::backends(), |step| eprintln!("{step}"));
-        println!("{}", report.map_err(|error| error.to_string())?);
-        return Ok(());
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    match arguments.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--gpu-bench"] => {
+            let finished = gpu_bench::run_all()?;
+            println!("{}", fs::read_to_string(gpu_bench::report_path())?);
+            return if finished {
+                Ok(())
+            } else {
+                Err("the GPU measurement did not finish".into())
+            };
+        }
+        ["--gpu-bench", index] => {
+            return gpu_bench::run_case(index.parse()?, window::backends())
+                .map_err(|error| error as Box<dyn Error>);
+        }
+        _ => {}
     }
     let fonts = fonts::load()?;
     let mut builder = EventLoop::<Redraw>::with_user_event();
