@@ -10,6 +10,7 @@ API は設計案で、シグネチャは実装時に変わりうる。責任範�
 - **依存**: なし(外部は glam のみ)
 
 ```rust
+pub struct PageId(u64);
 pub struct LayerId(u64);
 pub struct AssetId(u64);
 pub struct Revision(u64);
@@ -59,10 +60,23 @@ pub fn convert_pixels(src: PixelsRef<'_>, dst: PixelsMut<'_>, t: &ColorTransform
 pub struct Document {
     pages: Vec<Page>,          // イラストは 1 ページ
     assets: AssetStore,        // 3D モデルなど大きな元データ
+    color: ColorSettings,      // 作品全体で1つ
+    meta: Metadata,            // 題名、作者、作成日時
+    preserved: Vec<OpaqueChunk>, // 読めなかった任意チャンク。保存時に書き戻す
     revision: Revision,
 }
-pub struct Page { size: UVec2, dpi: f32, root: LayerId, nodes: HashMap<LayerId, LayerNode> }
-pub struct LayerNode { props: LayerProps, children: Vec<LayerId>, content: LayerContent }
+pub struct ColorSettings { pixel_format: PixelFormat, space: WorkingSpace, icc: Option<Arc<[u8]>> }
+pub struct Page {
+    id: PageId, size: UVec2, dpi: f32, root: LayerId, nodes: HashMap<LayerId, LayerNode>,
+    selection: Option<Mask>,   // Phase 04
+}
+pub struct LayerNode {
+    props: LayerProps, children: Vec<LayerId>, content: LayerContent,
+    revision: Revision,        // このレイヤーが最後に変わったときの番号
+    unknown: Vec<OpaqueField>, // 読めなかった項目。保存時に書き戻す
+}
+pub struct Mask { tiles: TileMap, outside: u8, enabled: bool } // タイルがない所は outside
+pub enum BlendMode { Normal, /* ... */ Unknown(String) }       // Unknown は通常合成で表示
 pub struct LayerProps {
     name: String, visible: bool, locked: bool, alpha_locked: bool,
     opacity: f32, blend: BlendMode, clip_to_below: bool, mask: Option<Mask>,
@@ -77,7 +91,9 @@ pub struct History { /* undo、redo、メモリー上限 */ }
 ```
 
 - **不変条件**: 親は1つ、循環なし、`children` の ID は必ず存在、`opacity` は 0〜1 の有限値、タイルの画素数は形式と一致。読み込み時と `apply` で検査する。
-- **後続で追加する内容**: `Vector(VectorData)` は 04、`Text` と `Frame` は 05、`Scene3d` は 06、`AnimationFolder` は 07。
+- **内部構造**: `model`(上の型)、`tiles`、`edit`(検査と適用)、`history`。
+- **番号の規則**: `apply` は `Document::revision` を1つ進め、変わったレイヤーとタイルに同じ番号を付ける。ジョブの追い越しは対象レイヤーの番号で、GPU の写しの新旧はタイルの番号で判定する。
+- **後続で追加する内容**: `Vector(VectorData)` は 04、`Text` と `Frame` は 05、`Scene3d`(設定と、最後に描いた画像のタイル)は 06、`AnimationFolder` は 07。
 - **エラー**: 不正な `Edit` は何も変えずに拒否する。
 - **テスト**: 任意の `Edit` 列を適用してすべて戻すと元と等しいこと、失敗時に変化がないこと。
 

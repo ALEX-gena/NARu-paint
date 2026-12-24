@@ -152,7 +152,7 @@ UI は読み取り専用の参照から画面を作り、変更は `AppCommand` 
 
 - 非同期ランタイムは入れない。通信がなく、必要なのは計算とファイル処理だけなので、スレッドとチャネルで足りる。
 - 描画処理を専用スレッドに分けるかは未決定 (U-05)。メインスレッドだけで入力遅延の目標を満たせるなら分けない。
-- ジョブには `JobId`、元になった `Revision`、中止フラグを付ける。完了時に対象レイヤーの `Revision` が進んでいれば、結果を捨てて必要なら再実行する。
+- ジョブには `JobId`、元になった `Revision`、中止フラグを付ける。完了時に対象レイヤーの `LayerNode::revision` が進んでいれば、結果を捨てて必要なら再実行する。
 - 終了時は、保存ジョブの完了を待ち、その他は中止する。
 - ロックを持ったまま GPU 待ち、チャネル送信、コールバックを行わない。
 
@@ -160,7 +160,7 @@ UI は読み取り専用の参照から画面を作り、変更は `AppCommand` 
 
 `naru-gpu` だけが `wgpu::Device` と `Queue` を持つ。詳細は [RENDERING_ENGINE](RENDERING_ENGINE.md)。
 
-- 作品側は `TileKey` と世代番号だけを知る。GPU 上の位置は `naru-gpu` の表で引く。
+- 作品側は `TileKey` と `Revision` だけを知る。GPU 上の位置は `naru-gpu` の表で引く。
 - 使用量に予算を設け、古いキャッシュから捨てる。描画中のタイルは固定して捨てない。
 - デバイスを失ったら、作り直して CPU の正本から転送する。未確定のストロークは、保存しておいた入力列から描き直す。
 
@@ -184,8 +184,9 @@ UI は読み取り専用の参照から画面を作り、変更は `AppCommand` 
 pub struct TileData { /* 書き込み後は不変の画素列 */ }
 
 pub struct TileMap {
-    tiles: HashMap<TileCoord, Arc<TileData>>, // 無いタイルは透明
+    tiles: HashMap<TileCoord, Tile>, // 無いタイルは透明。マスクでは既定値
 }
+pub struct Tile { data: Arc<TileData>, revision: Revision }
 ```
 
 - 画素は固定サイズのタイルに分ける。全面が透明なタイルは持たない。
@@ -202,13 +203,15 @@ pub struct TileMap {
 pub struct Edit { pub label: EditLabel, pub ops: Vec<EditOp> }
 
 pub enum EditOp {
-    ReplaceTiles { layer: LayerId, patches: Vec<TilePatch> },
+    ReplaceTiles { target: TileTarget, patches: Vec<TilePatch> },
     InsertNode { parent: LayerId, index: usize, node: Box<LayerNode> },
     RemoveNode { node: LayerId },
     MoveNode { node: LayerId, parent: LayerId, index: usize },
     SetProps { node: LayerId, props: LayerProps },
-    // ベクター、漫画、3D、アニメーションの操作は各フェーズで追加
+    // 選択範囲の作成と解除、ベクター、漫画、3D、アニメーションの操作は各フェーズで追加
 }
+
+pub enum TileTarget { Content(LayerId), Mask(LayerId), Selection(PageId) }
 
 pub struct TilePatch { pub coord: TileCoord, pub tile: Option<Arc<TileData>> }
 ```
@@ -222,7 +225,7 @@ pub struct Applied { pub inverse: Edit, pub change: DocumentChange }
 - `ops` は、全体が成立するかを確認してから適用する。途中まで適用された状態を作らない。
 - Undo は逆向きの `Edit` を適用し、そこで得た逆を Redo に積む。新しい操作をしたら Redo を消す。
 - スライダーのような連続操作は、開始から終了までを1件にまとめる。
-- 選択範囲は履歴に含める。表示位置、ズーム、選択中のレイヤーは含めない。
+- 選択範囲は `Page` が持ち、履歴に含めるが、ファイルには保存しない。表示位置、ズーム、選択中のレイヤーは含めない。
 - `Revision` は毎回増やし、Undo でも戻さない。保存済みかどうかは、履歴上の位置で判定する。
 
 ### ストロークと履歴
