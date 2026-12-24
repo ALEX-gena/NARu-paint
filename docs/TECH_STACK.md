@@ -22,6 +22,10 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 | wgpu | **30.0.x** | 1.87 | MIT OR Apache-2.0 | GPU | 00 |
 | winit | **0.30.13** | 1.70 | Apache-2.0 | ウィンドウ | 00 |
 | egui、egui-winit、egui-wgpu | 0.38.1 | 1.95 | MIT OR Apache-2.0 | UI | 00 |
+| ureq (`native-tls`) | 3.6.0 | 1.85 | MIT OR Apache-2.0 | 更新の取得 | 00 |
+| minisign-verify | 0.3.2 | 1.80 | MIT | 更新の署名検証 | 00 |
+| sha2 | 0.11.3 | 1.88 | MIT OR Apache-2.0 | 更新の照合 | 00 |
+| semver | 1.0.28 | 1.68 | MIT OR Apache-2.0 | 版の比較 | 00 |
 | egui_dock | 0.23.0 | 1.95 | MIT | ドッキング | 00 |
 | glam | 0.34.4 | 1.85 | MIT OR Apache-2.0 | 数学 | 01 |
 | serde | 1.0 | 1.71 | MIT OR Apache-2.0 | 直列化 | 01 |
@@ -71,10 +75,6 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 | JPEG、TIFF、WebP | image 0.25 | MIT OR Apache-2.0 | 形式ごとの機能フラグで絞る。可逆・不可逆の対応は未確認 | U-21 |
 | OpenRaster の入れ物 | zip 9.10 | MIT | XML の読み書きに使うクレートは未調査 | 08 の着手時 |
 | 乱数 | getrandom 0.4 | MIT OR Apache-2.0 | 作品の識別子の生成 | U-21 |
-| 更新: 通信 | ureq 3.6 | MIT OR Apache-2.0 | 同期型。TLS の実装を含む依存全体を確かめる | U-22 |
-| 更新: 署名 | minisign-verify 0.3 | MIT | 検証だけを行う | U-22 |
-| 更新: ハッシュ | sha2 0.11 | MIT OR Apache-2.0 | - | U-22 |
-| 更新: 版の比較 | semver 1.0 | MIT OR Apache-2.0 | - | U-22 |
 | 検査値 | crc32fast 1.5 | MIT OR Apache-2.0 | NART の CRC-32 | 01 |
 | 半精度 | half 2.7 | MIT OR Apache-2.0 | 16F タイルを採る場合 | U-02 |
 | テキスト | parley 0.14 / cosmic-text 0.19 | いずれも MIT / Apache-2.0 | 縦書きの対応は未確認。parley は Rust 1.96 が必要 | U-09 |
@@ -94,6 +94,7 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 |---|---|---|
 | `self_cell` | Apache-2.0 OR GPL-2.0-only | Apache-2.0 を選ぶ |
 | `r-efi` | LGPL も選択肢に含む | MIT または Apache-2.0 を選ぶ |
+| `webpki-root-certs` | CDLA-Permissive-2.0。ureq の `native-tls` が引き込む証明書データ | 実際の検証には OS の証明書を使う。条件は文面の同梱で、一覧に含める |
 | `epaint_default_fonts` | コードの条件に加えて、OFL-1.1 と Ubuntu font licence が**同時に**適用される(選択制ではない) | GPL の配布物に同梱できるかは未確認。確認が済むまで `default_fonts` を有効にした版を配布しない。外して別のフォントを使う案を優先する (U-10)。検証版は外してあり、OS のフォントを読む |
 | BSD、MIT、Apache の依存 | 著作権表示の同梱が必要 | 配布時に `scripts/third_party_licenses.py` で一覧を作り、`THIRD_PARTY_LICENSES.txt` として入れる。egui 系など、ライセンス文を同梱していないクレートは名前と表記だけが載る |
 | ブラシ、3D素材、フォント、ICC | コードとは別の条件を持つ | 出典と条件が明確なものだけを同梱し、一覧に載せる |
