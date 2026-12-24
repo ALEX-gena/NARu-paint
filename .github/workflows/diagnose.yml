@@ -1,0 +1,36 @@
+name: Windows diagnosis script
+
+on:
+  pull_request:
+    paths: [scripts/windows-diagnose.bat, .github/workflows/diagnose.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: cmd
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Report a missing program without errors
+        run: |
+          call scripts\windows-diagnose.bat
+          findstr /b /c:"naru-paint.exe was not found" scripts\naru-paint-result.txt || exit 1
+          findstr /c:"CategoryInfo" scripts\naru-paint-result.txt && exit 1
+          exit /b 0
+      - name: Fetch a released build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.0.3 -p "*windows*.zip"
+          7z e *.zip -oscripts naru-paint.exe -r
+      - run: call scripts\windows-diagnose.bat
+      - name: Require the default backend to open
+        run: |
+          findstr /b /c:"auto: open" scripts\naru-paint-result.txt
