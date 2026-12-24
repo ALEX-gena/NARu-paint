@@ -180,6 +180,8 @@ impl Running {
     fn draw(&mut self, event_loop: &ActiveEventLoop, updater: &UpdaterResult) {
         let size = self.window.inner_size();
         if size.width == 0 || size.height == 0 {
+            // An expired WaitUntil would keep waking a minimized window.
+            event_loop.set_control_flow(ControlFlow::Wait);
             return;
         }
         let input = self.input.take_egui_input(&self.window);
