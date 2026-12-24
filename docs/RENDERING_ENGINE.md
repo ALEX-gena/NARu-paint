@@ -4,7 +4,7 @@
 
 ## 確認済みの前提
 
-2026-12-24 に wgpu 30.0.2 で、Linux / Vulkan / Intel 内蔵 GPU(Ice Lake 世代、Mesa 26.3.2)を使って確かめた。Windows の実機では窓の表示だけを確かめた。描画の検証と他社 GPU は未検証 (V-05、V-06)。
+2026-12-24 に wgpu 30.0.2 で、Linux / Vulkan / Intel 内蔵 GPU(Ice Lake 世代、Mesa 26.3.2)を使って確かめた。タイルの大きさと画素形式の計測は [TESTING](TESTING.md#タイルの計測) にある。Windows の実機では窓の表示だけを確かめた。Windows での描画の検証と他社 GPU は未検証 (V-05、V-06)。
 
 | 項目 | 結果 |
 |---|---|
