@@ -41,6 +41,8 @@ pub enum PixelFormat { Rgba8, Rgba16F, Mask8 }
 pub enum TransferFunction { Srgb, Linear }
 pub struct WorkingSpace { pub primaries: Primaries, pub transfer: TransferFunction }
 
+pub struct FlatImage { pub size: UVec2, pub format: PixelFormat, pub space: WorkingSpace, pub data: Vec<u8> }
+
 pub fn convert_pixels(src: PixelsRef<'_>, dst: PixelsMut<'_>, t: &ColorTransform) -> Result<(), Error>;
 ```
 
@@ -282,14 +284,24 @@ pub fn layout_text(block: &TextBlock, fonts: &FontSet) -> Result<TextLayout, Err
 - **依存**: core、color、document
 
 ```rust
-pub fn write_nart<W: Write + Seek>(doc: &DocumentSnapshot, out: W, ctl: &JobControl) -> Result<(), Error>;
+pub struct ExportInput<'a> {
+    pub doc: &'a DocumentSnapshot,
+    pub flattened: &'a [FlatImage],        // ページごとの合成結果。不要な形式では空
+    pub thumbnail: Option<&'a FlatImage>,
+}
+pub fn write_nart<W: Write + Seek>(input: &ExportInput<'_>, out: W, ctl: &JobControl) -> Result<(), Error>;
 pub fn open_nart<R: Read + Seek>(src: R, limits: &ReadLimits) -> Result<NartReader<R>, Error>;
 pub fn recover_nart<R: Read + Seek>(src: R, limits: &ReadLimits) -> Result<RecoveryReport, Error>;
 
 pub trait Codec {
     fn losses(&self, doc: &DocumentSnapshot) -> Vec<LossNote>; // 書き出しで失われるもの
+    fn needs_flattened(&self) -> bool;
+    fn encode(&self, input: &ExportInput<'_>, out: &mut dyn WriteSeek, ctl: &JobControl) -> Result<(), Error>;
 }
 ```
+
+- **合成画像**: このクレートは合成を行わない。`naru-app` が `naru-layer` の CPU 合成で `FlatImage` を作って渡す。3D レイヤーの代替画像は、作品データ側のタイルを使う。
+- **内部構造**: `nart`(入れ物、保存用の型、変換)、`recover`、外部形式ごとのコーデック。
 
 - **エラー**: 位置、チャンクの種類、原因を含める。
 - **テスト**: 往復、切り詰め、ビット反転、任意の入力でパニックしないこと。仕様は [FILE_FORMAT](FILE_FORMAT.md)。
