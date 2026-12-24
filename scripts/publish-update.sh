@@ -13,7 +13,7 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 public=$(sed -n 's/^const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' "$root/apps/naru-paint/src/update.rs")
 
 commit=$(git -C "$root" rev-parse --verify "$tag^{commit}")
-git -C "$root" log -1 --format="%h %ad %an: %s" "$commit"
+git --no-pager -C "$root" log -1 --format="%h %ad %an: %s" "$commit"
 
 work=$(mktemp -d)
 trap 'rm -r "$work"' EXIT
