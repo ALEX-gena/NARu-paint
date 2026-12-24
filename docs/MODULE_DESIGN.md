@@ -17,7 +17,11 @@ pub struct Revision(u64);
 pub struct TileCoord { pub x: i32, pub y: i32 }
 pub struct IRect { pub min: IVec2, pub max: IVec2 } // max は含まない
 
-pub struct PenSample { /* TABLET_INPUT.md を参照 */ }
+pub struct PenSample { /* ウィンドウ座標。TABLET_INPUT.md を参照 */ }
+pub struct StrokePoint { // 作品座標。補正、定規、ブラシはこの型だけを扱う
+    pub position: DVec2, pub time_us: u64, pub pressure: Option<f32>,
+    pub tilt_deg: Option<Vec2>, pub twist_deg: Option<f32>,
+}
 ```
 
 - **座標**: 左上が原点、x は右、y は下。画素 (0,0) は [0,1)×[0,1) を占め、中心は (0.5,0.5)。
@@ -125,9 +129,14 @@ pub fn app_dirs() -> Result<AppDirs, Error>;
 ```rust
 pub struct BrushPreset { /* BRUSH_ENGINE.md を参照 */ }
 
+impl Smoother {
+    pub fn new(settings: &Smoothing) -> Self;
+    pub fn push(&mut self, p: StrokePoint) -> StrokePoint;
+    pub fn finish(&mut self) -> Option<StrokePoint>; // 最後の入力点まで伸ばす
+}
 impl Stroke {
     pub fn begin(preset: Arc<BrushPreset>, target: StrokeTarget, seed: u64) -> Result<Self, Error>;
-    pub fn push(&mut self, sample: PenSample) -> DabRange;
+    pub fn push(&mut self, point: StrokePoint) -> DabRange; // 補正と吸着を終えた点
     pub fn finish(self) -> StrokeRecord; // 描き直し用の入力列を含む
 }
 pub trait StrokeRenderer {
@@ -135,6 +144,7 @@ pub trait StrokeRenderer {
 }
 ```
 
+- **内部構造**: `smoothing`、`path`(補間)、`dabs`(配置)、`cpu` と `gpu`(描画)。
 - **エラー**: 非有限の入力値は、その点を捨てて記録する。
 - **テスト**: 同じ入力と乱数の種から同じダブ列が出ること、入力の区切り方によらないこと。
 

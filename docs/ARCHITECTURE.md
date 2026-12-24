@@ -100,10 +100,11 @@ sequenceDiagram
     participant G as naru-gpu
     participant C as naru-canvas
     participant D as naru-document
-    P->>A: PenSample の列
-    A->>B: 手ブレ補正
+    P->>A: PenSample の列(ウィンドウ座標)
+    A->>C: 作品座標へ変換(Viewport)
+    A->>B: Smoother で手ブレ補正
     A->>R: 補正後の点を吸着
-    A->>B: 点を追加し、ダブを生成
+    A->>B: Stroke に点を追加し、ダブを生成
     B->>G: ダブをストローク用タイルに描画
     A->>C: 変更範囲を通知し、合成して表示
     Note over A,B: ペンを離す
@@ -112,7 +113,7 @@ sequenceDiagram
     A->>D: Edit を適用(履歴に 1 件)
 ```
 
-`naru-app` が仲介するので、`naru-brush` は定規も画面も知らない。
+`naru-app` が仲介するので、`naru-brush` は定規も画面も知らない。座標は受信した時点の `Viewport` で変換し、以後の処理と描き直し用の記録は作品座標の `StrokePoint` で行う。描いている途中に表示を動かしても、線の位置は変わらない。
 
 ### 読み込みと保存
 
