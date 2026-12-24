@@ -1171,14 +1171,14 @@ dependencies = [
 
 [[package]]
 name = "naru-core"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "glam",
 ]
 
 [[package]]
 name = "naru-paint"
-version = "0.0.1"
+version = "0.0.2"
 dependencies = [
  "egui",
  "egui-wgpu",
