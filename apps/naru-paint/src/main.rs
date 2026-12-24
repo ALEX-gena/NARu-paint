@@ -3,6 +3,7 @@
 
 mod diagnostics;
 mod fonts;
+mod gpu_bench;
 mod pen_trace;
 mod update;
 mod window;
@@ -32,6 +33,11 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
+    if std::env::args().nth(1).as_deref() == Some("--gpu-bench") {
+        let report = gpu_bench::run(window::backends(), |step| eprintln!("{step}"));
+        println!("{}", report.map_err(|error| error.to_string())?);
+        return Ok(());
+    }
     let fonts = fonts::load()?;
     let mut builder = EventLoop::<Redraw>::with_user_event();
     let input_watch = naru_platform::watch_input(&mut builder);

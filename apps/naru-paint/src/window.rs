@@ -10,6 +10,7 @@ use egui_wgpu::winit::Painter;
 use egui_wgpu::{RendererOptions, WgpuConfiguration, WgpuSetupCreateNew};
 use naru_platform::InputWatch;
 use naru_update::{State, Updater};
+use wgpu::Backends;
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
 use winit::event::{StartCause, WindowEvent};
@@ -17,6 +18,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::window::{Window, WindowId};
 
 use crate::diagnostics::{Diagnostics, PenTest};
+use crate::gpu_bench::Bench;
 use crate::pen_trace::PenTrace;
 
 const BACKGROUND: [f32; 4] = [0.02, 0.02, 0.02, 1.0];
@@ -94,6 +96,13 @@ impl ApplicationHandler<Redraw> for App {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Tab {
+    Info,
+    Pen,
+    Gpu,
+}
+
 struct Running {
     window: Arc<Window>,
     context: egui::Context,
@@ -101,7 +110,8 @@ struct Running {
     painter: Painter,
     diagnostics: Diagnostics,
     pen_trace: Option<PenTrace>,
-    show_trace: bool,
+    bench: Bench,
+    tab: Tab,
     confirmed: bool,
 }
 
@@ -154,7 +164,8 @@ impl Running {
             painter,
             diagnostics,
             pen_trace: input_watch.map(|watch| PenTrace::new(watch.points)),
-            show_trace: false,
+            bench: Bench::Idle,
+            tab: Tab::Info,
             confirmed: false,
         })
     }
@@ -199,15 +210,21 @@ impl Running {
         let mut output = self.context.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 self.diagnostics.update(ui);
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.tab, Tab::Info, "情報と更新");
+                    if self.pen_trace.is_some() {
+                        ui.selectable_value(&mut self.tab, Tab::Pen, "ペンの線");
+                    }
+                    ui.selectable_value(&mut self.tab, Tab::Gpu, "GPU の計測");
+                });
                 if let Some(trace) = &mut self.pen_trace {
-                    ui.horizontal(|ui| {
-                        ui.selectable_value(&mut self.show_trace, false, "情報と更新");
-                        ui.selectable_value(&mut self.show_trace, true, "ペンの線");
-                    });
-                    trace.update(self.show_trace);
-                    if self.show_trace {
+                    trace.update(self.tab == Tab::Pen);
+                    if self.tab == Tab::Pen {
                         return trace.show(ui);
                     }
+                }
+                if self.tab == Tab::Gpu {
+                    return self.bench.show(ui, self.diagnostics.adapter.backend.into());
                 }
                 egui::ScrollArea::vertical()
                     .auto_shrink(false)
@@ -283,12 +300,19 @@ impl Running {
 
 fn gpu_setup(event_loop: &ActiveEventLoop) -> WgpuSetupCreateNew {
     let mut setup = WgpuSetupCreateNew::from_display_handle(event_loop.owned_display_handle());
-    if cfg!(windows) {
+    setup.instance_descriptor.backends = backends();
+    setup
+}
+
+pub fn backends() -> Backends {
+    let usable = if cfg!(windows) {
         // Old Intel Vulkan drivers crash the process (igvk64.dll 27.20.100.8478),
         // so Vulkan is only touched when WGPU_BACKEND asks for it.
-        setup.instance_descriptor.backends = (wgpu::Backends::DX12 | wgpu::Backends::GL).with_env();
-    }
-    setup
+        Backends::DX12 | Backends::GL
+    } else {
+        Backends::PRIMARY | Backends::GL
+    };
+    usable.with_env()
 }
 
 struct Unpark(Thread);
@@ -299,7 +323,7 @@ impl Wake for Unpark {
     }
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
+pub fn block_on<F: Future>(future: F) -> F::Output {
     let mut future = pin!(future);
     let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
     let mut context = TaskContext::from_waker(&waker);
