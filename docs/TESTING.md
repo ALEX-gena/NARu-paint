@@ -47,7 +47,7 @@ cargo test --workspace
 3. 保存中に作品を変更し、保存された内容が開始時点のものであること
 4. 古い `Revision` のジョブ結果が捨てられること
 
-依存関係の検査もここに置く。`cargo metadata` の結果を [ARCHITECTURE](ARCHITECTURE.md#依存関係) の表と照合する。
+依存関係の検査は `apps/naru-paint/tests/dependencies.rs` に置く。Phase 00 から存在するクレートで、`naru-app` を待たずに動かせる。`cargo metadata` の結果を [ARCHITECTURE](ARCHITECTURE.md#依存関係) の表と照合する。
 
 ## Rendering Test
 
