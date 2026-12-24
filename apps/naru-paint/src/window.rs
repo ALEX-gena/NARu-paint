@@ -198,6 +198,7 @@ impl Running {
         let mut install = false;
         let mut output = self.context.run_ui(input, |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
+                self.diagnostics.update(ui);
                 if let Some(trace) = &mut self.pen_trace {
                     ui.horizontal(|ui| {
                         ui.selectable_value(&mut self.show_trace, false, "情報と更新");

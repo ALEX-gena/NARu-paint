@@ -32,10 +32,14 @@ impl Diagnostics {
         }
     }
 
-    pub fn show(&mut self, ui: &mut Ui, scale: f64, size: (u32, u32)) {
+    /// Call in every frame, even when `show` is not.
+    pub fn update(&mut self, ui: &Ui) {
         if let Some(test) = &mut self.pen_test {
             test.update(ui);
         }
+    }
+
+    pub fn show(&mut self, ui: &mut Ui, scale: f64, size: (u32, u32)) {
         let report = self.report(scale, size);
         ui.heading("NARu-paint 動作確認版");
         ui.label("まだ絵は描けません。下の内容をコピーして開発者に送ってください。");

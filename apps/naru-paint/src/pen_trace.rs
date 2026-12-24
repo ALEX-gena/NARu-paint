@@ -4,16 +4,26 @@ use std::cell::Cell;
 use std::fmt;
 use std::rc::Rc;
 
-use egui::{Color32, Pos2, Sense, Stroke, Ui, Vec2};
+use egui::{Color32, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use naru_platform::PenPoint;
 
-/// About 100 seconds of drawing; every point is drawn again in each frame.
-const MAX_POINTS: usize = 20_000;
+/// About 25 seconds of drawing. Every point is drawn again in each frame, and slow frames
+/// make Windows merge more positions.
+const MAX_POINTS: usize = 5_000;
 
 pub struct PenTrace {
     waiting: Rc<Cell<Vec<PenPoint>>>,
     strokes: Vec<Vec<PenPoint>>,
-    drawing: bool,
+    contact: Contact,
+    /// Where lines can start, in physical pixels. Unknown until the first frame.
+    area: Option<Rect>,
+}
+
+enum Contact {
+    Lifted,
+    Drawing,
+    /// The pen went down outside the area, for example on a button.
+    Ignored,
 }
 
 impl PenTrace {
@@ -21,7 +31,8 @@ impl PenTrace {
         Self {
             waiting,
             strokes: Vec::new(),
-            drawing: false,
+            contact: Contact::Lifted,
+            area: None,
         }
     }
 
@@ -30,22 +41,35 @@ impl PenTrace {
         if visible {
             self.add(points);
         } else {
-            self.drawing = false;
+            self.contact = Contact::Lifted;
+            self.area = None;
         }
     }
 
+    fn count(&self) -> usize {
+        self.strokes.iter().map(Vec::len).sum()
+    }
+
     fn add(&mut self, points: Vec<PenPoint>) {
-        let mut count: usize = self.strokes.iter().map(Vec::len).sum();
+        let mut count = self.count();
         for point in points {
-            if !point.contact || count >= MAX_POINTS {
-                self.drawing = false;
+            if !point.contact {
+                self.contact = Contact::Lifted;
                 continue;
             }
-            if !self.drawing {
-                self.drawing = true;
-                self.strokes.push(Vec::new());
+            if matches!(self.contact, Contact::Lifted) {
+                let [x, y] = point.position.map(|v| v as f32);
+                if self.area.is_some_and(|area| area.contains(Pos2::new(x, y))) {
+                    self.contact = Contact::Drawing;
+                    self.strokes.push(Vec::new());
+                } else {
+                    self.contact = Contact::Ignored;
+                }
             }
-            if let Some(stroke) = self.strokes.last_mut() {
+            if matches!(self.contact, Contact::Drawing)
+                && count < MAX_POINTS
+                && let Some(stroke) = self.strokes.last_mut()
+            {
                 stroke.push(point);
                 count += 1;
             }
@@ -67,7 +91,10 @@ impl PenTrace {
             }
             if ui.button("消す").clicked() {
                 self.strokes.clear();
-                self.drawing = false;
+                self.contact = Contact::Lifted;
+            }
+            if self.count() >= MAX_POINTS {
+                ui.label("記録がいっぱいです。「消す」を押すと続けられます。");
             }
         });
 
@@ -75,6 +102,7 @@ impl PenTrace {
         let (response, painter) = ui.allocate_painter(ui.available_size(), Sense::drag());
         let (left, right) = response.rect.split_left_right_at_fraction(0.5);
         let scale = ui.ctx().pixels_per_point();
+        self.area = Some(left * scale);
         let color = ui.visuals().strong_text_color();
         for (area, all) in [(left, true), (right, false)] {
             let area = area.shrink(2.0);
@@ -184,6 +212,12 @@ impl fmt::Display for Stats {
 mod tests {
     use super::*;
 
+    fn trace() -> PenTrace {
+        let mut trace = PenTrace::new(Rc::default());
+        trace.area = Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(200.0)));
+        trace
+    }
+
     fn point(x: f64, time_ms: u32, merged: bool, contact: bool) -> PenPoint {
         PenPoint {
             merged,
@@ -196,7 +230,7 @@ mod tests {
 
     #[test]
     fn lifting_the_pen_starts_another_line() {
-        let mut trace = PenTrace::new(Rc::default());
+        let mut trace = trace();
         trace.waiting.set(vec![
             point(0.0, 0, false, false),
             point(1.0, 10, false, true),
@@ -221,8 +255,32 @@ mod tests {
     }
 
     #[test]
+    fn a_line_that_starts_outside_is_ignored() {
+        let mut trace = trace();
+        trace.waiting.set(vec![
+            point(300.0, 0, false, true),
+            point(100.0, 5, false, true),
+            point(100.0, 10, false, false),
+            point(100.0, 15, false, true),
+            point(300.0, 20, false, true),
+        ]);
+        trace.update(true);
+        assert_eq!(trace.strokes.len(), 1);
+        assert_eq!(trace.strokes[0].len(), 2);
+    }
+
+    #[test]
+    fn recording_stops_when_full() {
+        let mut trace = trace();
+        let points = vec![point(1.0, 0, false, true); MAX_POINTS + 5];
+        trace.waiting.set(points);
+        trace.update(true);
+        assert_eq!(trace.count(), MAX_POINTS);
+    }
+
+    #[test]
     fn points_are_dropped_while_hidden() {
-        let mut trace = PenTrace::new(Rc::default());
+        let mut trace = trace();
         trace.waiting.set(vec![point(1.0, 0, false, true)]);
         trace.update(false);
         trace.update(true);
@@ -231,13 +289,13 @@ mod tests {
 
     #[test]
     fn both_areas_fit_in_the_first_window() {
-        let mut trace = PenTrace::new(Rc::default());
+        let mut trace = trace();
         trace.waiting.set(vec![
             point(100.0, 0, false, true),
             point(150.0, 5, false, true),
         ]);
         trace.update(true);
-        let screen = egui::Rect::from_min_size(Pos2::ZERO, Vec2::new(720.0, 480.0));
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(720.0, 480.0));
         let input = egui::RawInput {
             screen_rect: Some(screen),
             ..egui::RawInput::default()
@@ -247,7 +305,7 @@ mod tests {
             egui::CentralPanel::default().show(ui, |ui| trace.show(ui));
         });
         output.textures_delta.clear();
-        let areas: Vec<egui::Rect> = output
+        let areas: Vec<Rect> = output
             .shapes
             .iter()
             .filter_map(|clipped| match &clipped.shape {
