@@ -69,6 +69,7 @@ C23 は GCC 16 と `cc` クレートの `.std("c23")` で、`nullptr`、`constex
 | 構造データ | rmp-serde 1.3 | MIT | MessagePack | U-06 |
 | PNG | png 0.18 | MIT OR Apache-2.0 | PNG の読み書き、`THMB` | U-21 |
 | JPEG、TIFF、WebP | image 0.25 | MIT OR Apache-2.0 | 形式ごとの機能フラグで絞る。可逆・不可逆の対応は未確認 | U-21 |
+| OpenRaster の入れ物 | zip 9.10 | MIT | XML の読み書きに使うクレートは未調査 | 08 の着手時 |
 | 乱数 | getrandom 0.4 | MIT OR Apache-2.0 | 作品の識別子の生成 | U-21 |
 | 検査値 | crc32fast 1.5 | MIT OR Apache-2.0 | NART の CRC-32 | 01 |
 | 半精度 | half 2.7 | MIT OR Apache-2.0 | 16F タイルを採る場合 | U-02 |
