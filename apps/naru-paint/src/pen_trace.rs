@@ -59,7 +59,8 @@ impl PenTrace {
             }
             if matches!(self.contact, Contact::Lifted) {
                 let [x, y] = point.position.map(|v| v as f32);
-                if self.area.is_some_and(|area| area.contains(Pos2::new(x, y))) {
+                let inside = self.area.is_some_and(|area| area.contains(Pos2::new(x, y)));
+                if inside && count < MAX_POINTS {
                     self.contact = Contact::Drawing;
                     self.strokes.push(Vec::new());
                 } else {
@@ -272,10 +273,13 @@ mod tests {
     #[test]
     fn recording_stops_when_full() {
         let mut trace = trace();
-        let points = vec![point(1.0, 0, false, true); MAX_POINTS + 5];
+        let mut points = vec![point(1.0, 0, false, true); MAX_POINTS + 5];
+        points.push(point(1.0, 5, false, false));
+        points.push(point(1.0, 10, false, true));
         trace.waiting.set(points);
         trace.update(true);
         assert_eq!(trace.count(), MAX_POINTS);
+        assert_eq!(trace.strokes.len(), 1);
     }
 
     #[test]
